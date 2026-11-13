@@ -8,7 +8,7 @@ et **Antigravity / agy** (`~/.gemini/`).
 
 - `claude/` : `CLAUDE.md`, `RTK.md`, `CONTEXT.md`, les hooks Claude Code, les
   agents, les sources de skills partagées (`micro-dev`,
-  `executing-micro-plans`), et un `settings.json` scrubbé (chemins absolus
+  `executing-micro-plans`, `adr`), et un `settings.json` scrubbé (chemins absolus
   remplacés par des variables d'environnement).
 - `gemini/` : `GEMINI.md`, `AGENTS.md`, les hooks agy portant le même contrat
   que leurs équivalents Claude Code, les skills agy (dont deux nouvelles,

@@ -20,6 +20,7 @@ comme entrée indexée avant que tu passes à l'étape suivante — pas après.
 | « Qu'est-ce qui a été décidé / tenté avant ? » | `ctx_search(sort:"timeline")` | session, survit au compact |
 | Fait durable sur l'utilisateur ou le projet | fichier mémoire + ligne dans `MEMORY.md` | permanent |
 | État d'un travail en cours | fichier de plan sur disque (micro-dev) | permanent |
+| Décision d'architecture, de modèle, de contrat ou de règle métier structurante | skill `adr` → `docs/adrs/NNNN-*.md` + `docs/adrs/README.md` | permanent (versionné dans le repo) |
 
 Ne mets pas un dump brut dans `MEMORY.md` (c'est un index, une ligne par fait).
 
@@ -38,17 +39,33 @@ de la confiance.
 
 ## Auto-compact
 
-Le compact déclenche à 160 000 tokens sur **tous les modèles**
-(`CLAUDE_CODE_AUTO_COMPACT_WINDOW=160000`, cf. `settings.json`). Pourquoi une
-valeur absolue et pas un pourcentage :
+Le compact déclenche à 400 000 tokens sur **tous les modèles**
+(`CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`, cf. `settings.json`). Relevé de
+160 000 à 400 000 le 2026-09-30. Pourquoi :
 
-- la fenêtre est plafonnée à celle du modèle, donc toute valeur ≥ 200 000
-  tombe sur la limite dure d'un modèle 200K (Haiku, Opus via Bedrock/Vertex) ;
-- `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` ne s'applique qu'aux sessions qui
-  compactent déjà avant la limite — les modèles 200K n'en font pas partie par
-  défaut, le pourcentage y serait ignoré et le compact deviendrait un
-  sauvetage à la limite dure. Il n'est donc plus utilisé ;
-- 160 000 laisse 40K de marge sous 200K et s'applique tel quel à un modèle 1M.
+- le socle fixe (system prompt, définitions d'outils, listes de skills et
+  d'agents, fichiers `CLAUDE.md`) pèse ~94K tokens avant le premier appel
+  (mesuré le 2026-09-30 sur SmartOF-HS), et le compact ne le réduit pas : à
+  160 000 il restait ~65K de travail utile entre deux compacts, à 400 000 ~300K ;
+- les modèles utilisés tournent en fenêtre native 1M sur l'API Anthropic
+  (Opus 4.7+, Sonnet 5.x, Fable ; sans réglage ils compactent vers ~967K).
+  400 000 reste loin de ce défaut : chaque tour renvoie tout le contexte (le
+  cache baisse le prix, pas la proportionnalité), et un contexte plus court
+  garde moins de vieux résultats d'outils périmés ;
+- la fenêtre est plafonnée à celle du modèle : sur un modèle 200K (Haiku,
+  Opus via Bedrock/Vertex/Foundry) 400 000 tombe sur la limite dure et le
+  compact y devient un sauvetage. Accepté parce que Haiku ne sert qu'à des
+  subagents courts ; pour une tâche lourde, lancer l'agent en `sonnet` ou
+  `opus` (1M) ;
+- `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` ne peut que baisser le seuil et ne
+  s'applique qu'aux sessions qui compactent déjà avant la limite : inutilisé ;
+- la variable prime sur `/autocompact`, `--autocompact` et la clé
+  `autoCompactWindow` de `settings.json` (doc `env-vars`). Elle n'accepte
+  qu'un entier brut de 100 000 à 1 000 000 (`500k` est lu 500 puis ramené à
+  100K). `autoCompactWindow` est alignée sur 400000 dans
+  `~/.claude/settings.json` pour éviter la confusion, sans effet tant que la
+  variable est posée. Lue au démarrage : un changement vaut pour la session
+  suivante.
 
 Le compact résume — il ne préserve pas le détail. Ce qu'il doit garder est
 écrit dans la section `# Compact instructions` de `~/.claude/CLAUDE.md` (seul
@@ -267,6 +284,17 @@ Donc : boucle et métriques par `skill-creator`, décisions de contenu par
 `writing-skills`. Le RED baseline exigé par la Loi de Fer est exactement le run
 `without_skill` de `skill-creator` — ce sont les deux noms d'une même chose, il
 n'y a rien à faire deux fois.
+
+### Décisions d'architecture vs plans d'exécution (`adr` vs `micro-dev` / `superpowers`)
+
+Un plan d'exécution (`docs/micro/` ou `docs/superpowers/plans/`) et un ADR (`docs/adrs/`) ne stockent pas la même chose :
+
+| Besoin | Qui pilote | Règle |
+|---|---|---|
+| Décision structurante (topologie, stockage, identité, contrat d'API, matrice de propriété, invariant métier) | skill `adr` (`docs/adrs/NNNN-*.md`) | Immuable (append-only) : un changement de décision crée un nouvel ADR qui remplace l'ancien et met à jour `docs/adrs/README.md`. Contient obligatoirement `### Règles qui en découlent pour le code` et `## Références`. |
+| Vérifier les invariants avant de coder | `docs/adrs/README.md` | Si `docs/adrs/` existe dans le repo, lire son index avant de toucher à l'architecture ou aux règles métier pour ne pas casser un invariant accepté. |
+| Exécution d'une petite tâche (1-5 fichiers) | skill `micro-dev` (`docs/micro/`) | Si la tâche introduit ou modifie aussi une décision structurante, inclure l'écriture/remplacement de l'ADR (`adr`) comme étape du plan. |
+| Conception et exécution d'un chantier multi-phases | `superpowers:brainstorming` → `writing-plans` | Les décisions durables issues du design vont dans `docs/adrs/` via `adr` ; l'ordonnancement des tâches va dans le plan. |
 
 ## Lecture de fichiers
 

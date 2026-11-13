@@ -31,6 +31,7 @@ copy_if_absent() {
 
 echo "== Claude Code -> $CLAUDE_DIR"
 mkdir -p "$CLAUDE_DIR/hooks" "$CLAUDE_DIR/agents" "$CLAUDE_DIR/memory"
+backup_then_link "$REPO/gemini/AGENTS.md" "$CLAUDE_DIR/AGENTS.md"
 for f in CLAUDE.md RTK.md CONTEXT.md; do
   backup_then_link "$REPO/claude/$f" "$CLAUDE_DIR/$f"
 done
@@ -41,6 +42,10 @@ for f in "$REPO"/claude/agents/*.md; do
   backup_then_link "$f" "$CLAUDE_DIR/agents/$(basename "$f")"
 done
 backup_then_link "$REPO/claude/skill-sources" "$CLAUDE_DIR/skill-sources"
+mkdir -p "$CLAUDE_DIR/skills"
+for s in micro-dev executing-micro-plans adr; do
+  backup_then_link "$REPO/claude/skill-sources/$s" "$CLAUDE_DIR/skills/$s"
+done
 copy_if_absent "$REPO/claude/settings.json" "$CLAUDE_DIR/settings.json"
 copy_if_absent "$REPO/claude/MEMORY.md" "$CLAUDE_DIR/MEMORY.md"
 
@@ -55,8 +60,8 @@ done
 for d in "$REPO"/gemini/config/skills/*/; do
   backup_then_link "${d%/}" "$GEMINI_DIR/config/skills/$(basename "${d%/}")"
 done
-# Les deux skills partagées : une seule source, deux harnais.
-for s in micro-dev executing-micro-plans; do
+# Les skills partagées : une seule source, deux harnais.
+for s in micro-dev executing-micro-plans adr; do
   backup_then_link "$REPO/claude/skill-sources/$s" "$GEMINI_DIR/config/skills/$s"
 done
 copy_if_absent "$REPO/gemini/settings.json" "$GEMINI_DIR/settings.json"

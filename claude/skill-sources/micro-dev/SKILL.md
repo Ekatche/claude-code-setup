@@ -54,6 +54,7 @@ Tasks touching roughly 1-5 files with an outcome that is already understood: bug
 | Genuinely ambiguous ask needing discussion | `superpowers:brainstorming` |
 | Failure whose cause is unknown | `superpowers:systematic-debugging`, then this skill for the fix |
 | A `PLAN.md` that already exists | `executing-micro-plans` |
+| Architectural, data-model, protocol, or domain-rule decision to record or supersede | `adr` (`docs/adrs/`), standalone or as a step inside the plan |
 
 ## Quick Reference
 
