@@ -7,9 +7,13 @@ et **Antigravity / agy** (`~/.gemini/`).
 ## Ce que ce repo contient
 
 - `claude/` : `CLAUDE.md`, `RTK.md`, `CONTEXT.md`, les hooks Claude Code, les
-  agents, les sources de skills partagées (`micro-dev`,
-  `executing-micro-plans`, `adr`), et un `settings.json` scrubbé (chemins absolus
-  remplacés par des variables d'environnement).
+  agents (dont les spécialistes sync CRM/ERP multi-langages `sync-*`,
+  `hubspot-specialist`, `sftp-file-specialist`, `sylob-specialist`,
+  `odoo-specialist`, `sagex3-specialist`), les sources
+  de skills partagées (`micro-dev`, `executing-micro-plans`, `adr`,
+  `sync-new-usecase`, `sync-new-port`, `sync-audit`, `sync-ship`,
+  `sync-debug`, `sync-new-specialist`), et un `settings.json` scrubbé (chemins absolus remplacés par
+  des variables d'environnement).
 - `gemini/` : `GEMINI.md`, `AGENTS.md`, les hooks agy portant le même contrat
   que leurs équivalents Claude Code, les skills agy (dont deux nouvelles,
   `code-search` et `ast-grep-search`, qui documentent la doctrine de choix

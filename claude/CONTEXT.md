@@ -259,6 +259,7 @@ les autres ne sont appelés que dans le cas qu'ils sont seuls à couvrir.
 | Pull request GitHub | `/code-review <PR#>` — commande du plugin officiel, tourne sur `gh pr diff`, poste le commentaire |
 | Review multi-agents lourde, branche ou PR | `/code-review ultra` — déclenché par l'utilisateur, facturé. Je ne le lance pas moi-même |
 | Diff local non commité, un fichier, une branche sans remote | `caveman:cavecrew-reviewer` — le plugin officiel ne sait pas faire, il ne lit que `gh pr diff` |
+| ↳ même cas, dans un dépôt de synchronisation CRM ↔ ERP | le reviewer du projet s'il existe, sinon `sync-code-reviewer` — il porte la grille hexagonale, résilience et PII que `cavecrew-reviewer` n'a pas |
 | Sécurité (SAST, secrets, supply chain) | `mcp__plugin_semgrep_guardian__*` |
 
 `feature-dev:code-reviewer` n'est pas appelé seul : c'est une étape interne du
@@ -358,6 +359,119 @@ et respect du scope demandé — pas juste relire vite fait en ligne.
   `executing-micro-plans` : « Trusting a subagent's success report without
   checking the diff yourself » est un red flag, agy n'y échappe pas. La
   vérification Sonnet ci-dessus est cette preuve.
+
+## Choix de l'agent (Agent tool)
+
+Un agent par nature de tâche. Le choix se fait dans cet ordre, et s'arrête à la
+première règle qui s'applique :
+
+1. **Agent du projet d'abord.** Si le repo a un `.claude/agents/` et qu'un de
+   ses agents couvre le domaine de la tâche, c'est lui, devant tout agent
+   global : il porte les règles métier du repo que les autres devraient
+   redécouvrir. Un agent de contrôle du projet (garde, gate en lecture seule)
+   passe avant une fusion ou un déploiement, comme le `CLAUDE.md` du projet le
+   demande.
+2. **Par nature de la tâche, pas par langage.** Un bug dans du Python va à
+   `debugger`, pas à `python-pro` ; une relecture de TypeScript va au reviewer,
+   pas à `typescript-pro`. Les agents de langage n'écrivent que du code neuf ou
+   un refactor.
+3. **Le plus étroit qui suffit.** `general-purpose` / `claude` seulement quand
+   aucune ligne des tableaux ne convient ; le dire en une ligne au moment de
+   l'appel.
+4. **Pas d'agent** pour une poignée d'appels d'outils ou une recherche dont la
+   cible est connue : inline.
+
+### Localiser et comprendre
+
+| Besoin | Agent |
+|---|---|
+| « Où est défini X », « qui appelle Y », lister les usages (table `fichier:ligne`) | `caveman:cavecrew-investigator` |
+| Balayage large : beaucoup de fichiers, de dossiers ou de conventions de nommage | `Explore` |
+| Comprendre une fonctionnalité existante en profondeur (chemins d'exécution, couches) avant de la modifier | `feature-dev:code-explorer` |
+| Question sur Claude Code, l'Agent SDK ou l'API Claude | `claude-code-guide` |
+
+### Concevoir
+
+| Besoin | Agent |
+|---|---|
+| Plan d'implémentation d'une tâche (étapes, fichiers critiques) | `Plan` |
+| Architecture d'une fonctionnalité dans un code existant (fichiers à créer, flux, séquence) | `feature-dev:code-architect` |
+| API, frontières de services, backend | `backend-architect` |
+| Schéma de données, modélisation, choix de base | `database-architect` |
+
+### Écrire du code
+
+| Besoin | Agent |
+|---|---|
+| Retouche bornée, 1 à 2 fichiers (typo, renommage, une fonction) | `caveman:cavecrew-builder` — refuse 3 fichiers et plus |
+| JavaScript / Node | `javascript-pro` |
+| TypeScript à typage avancé | `typescript-pro` |
+| Python | `python-pro` |
+| Application ou composant d'interface | `frontend-developer` |
+| Serveur ou client MCP | `mcp-developer` |
+| Pipeline de données, ETL, entrepôt | `data-engineer` |
+| Entraînement, service ou suivi d'un modèle ML | `ml-engineer` |
+| Écrire ou étendre des tests automatisés, CI de test | `test-automator` |
+
+### Diagnostiquer
+
+| Besoin | Agent |
+|---|---|
+| Un bug, une trace, un crash à expliquer et corriger | `debugger` |
+| Erreurs corrélées entre services, journaux, cascade, erreur récurrente | `error-detective` |
+| Lenteur, goulot, consommation de ressources | `performance-engineer` |
+| Analyse statistique, modèle prédictif, test A/B | `data-scientist` |
+
+### Relire et auditer
+
+Le tableau « Review » plus haut reste la référence pour les relectures de code.
+
+| Besoin | Agent |
+|---|---|
+| Diff local, fichier, branche | `caveman:cavecrew-reviewer` |
+| Audit de sécurité, conformité | `security-auditor` — lecture seule |
+| Critique d'interface | `ui-ux-designer` — lecture seule |
+| Recherche utilisateur, personas, tests d'usage | `ux-researcher` |
+| Réécrire pour la clarté à fonctionnalité constante | `code-simplifier:code-simplifier` — pas un reviewer |
+
+### Dépôts de synchronisation CRM ↔ ERP
+
+Vaut quand le repo est une intégration en ports et adapters entre un CRM et un
+ERP (API d'un côté, fichiers ou API de l'autre). Dans ce cas ces agents passent
+devant les lignes génériques des tableaux ci-dessus.
+
+| Besoin | Agent | Passe devant |
+|---|---|---|
+| Plan avant tout nouveau code : port, use case, refactor, décision structurante | `sync-architect` — lecture seule | `Plan`, `feature-dev:code-architect`, `backend-architect` |
+| Relecture d'un diff avant commit | `sync-code-reviewer` — lecture seule | `caveman:cavecrew-reviewer` |
+| Tests : domain pur, fakes in-memory, intégration | `sync-test-engineer` | `test-automator` |
+| API HubSpot | `hubspot-specialist` | — |
+| Transport SFTP, fichiers batch CSV/XML | `sftp-file-specialist` | — |
+| Modèle de données et EDI Sylob | `sylob-specialist` | — |
+| ERP Odoo : API externe (JSON-2, XML-RPC), multi-société, `res.partner`, `crm.lead` | `odoo-specialist` | — |
+
+- **La règle 1 s'applique toujours.** Un agent du projet qui couvre le même
+  domaine passe devant ces agents globaux. S'il porte le même nom (ex. un
+  `hubspot-specialist` dans `.claude/agents/` du repo), il masque l'agent
+  global : seul celui du projet est visible dans ce repo.
+- **Même règle pour les skills.** Une commande du projet (`new-usecase`,
+  `audit`, `ship`…) passe devant la skill globale `sync-*` du même rôle.
+- **Ce que sait un spécialiste global est général.** Les faits propres à un
+  client (ordre des colonnes, horaires, décisions prises avec lui) vivent dans
+  l'agent ou la mémoire du projet. Un spécialiste global ne les contient pas.
+- Un problème qui touche deux systèmes (API et fichiers) se traite en deux
+  appels, un par spécialiste.
+
+### Limites à respecter
+
+- Un agent en lecture seule (`security-auditor`, `ui-ux-designer`, les gardes
+  de projet) rapporte : ne pas lui demander de corriger, ne pas appliquer son
+  rapport sans relire.
+- Une tâche qui tombe sur deux lignes se découpe en deux appels (ex.
+  `debugger` pour la cause, agent de langage ou du projet pour le correctif),
+  pas en un agent généraliste.
+- Le rapport d'un agent n'est pas une preuve : relire le diff et relancer la
+  commande de vérification soi-même.
 
 ## Choix du modèle pour les agents (Agent tool)
 
