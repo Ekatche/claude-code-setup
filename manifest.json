@@ -17,13 +17,17 @@
     "claude-code-setup@claude-plugins-official",
     "claude-md-management@claude-plugins-official",
     "skill-creator@claude-plugins-official",
+    "semgrep@claude-plugins-official",
     "superpowers@claude-plugins-official",
     "mcp-server-dev@claude-plugins-official",
     "tavily@claude-plugins-official",
     "firecrawl@claude-plugins-official",
+    "miro@claude-plugins-official",
     "andrej-karpathy-skills@karpathy-skills",
     "context-mode@context-mode",
-    "caveman@caveman"
+    "caveman@caveman",
+    "caveman@anthropic-plugin-directory",
+    "caveman-mode-short-answers@anthropic-plugin-directory"
   ],
   "python": {
     "venv": "$HOME/.local/token-savior-venv",

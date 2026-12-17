@@ -39,6 +39,10 @@ SHARED_SKILLS=(
   sync-ship
   sync-debug
   sync-new-specialist
+  senior-ai-engineer
+  senior-backend
+  senior-frontend
+  senior-fullstack
 )
 
 echo "== Claude Code -> $CLAUDE_DIR"

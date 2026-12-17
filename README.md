@@ -12,7 +12,8 @@ et **Antigravity / agy** (`~/.gemini/`).
   `odoo-specialist`, `sagex3-specialist`), les sources
   de skills partagées (`micro-dev`, `executing-micro-plans`, `adr`,
   `sync-new-usecase`, `sync-new-port`, `sync-audit`, `sync-ship`,
-  `sync-debug`, `sync-new-specialist`), et un `settings.json` scrubbé (chemins absolus remplacés par
+  `sync-debug`, `sync-new-specialist`, `senior-ai-engineer`, `senior-backend`,
+  `senior-frontend`, `senior-fullstack`), et un `settings.json` scrubbé (chemins absolus remplacés par
   des variables d'environnement).
 - `gemini/` : `GEMINI.md`, `AGENTS.md`, les hooks agy portant le même contrat
   que leurs équivalents Claude Code, les skills agy (dont deux nouvelles,
