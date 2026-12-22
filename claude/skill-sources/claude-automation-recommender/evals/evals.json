@@ -1,0 +1,66 @@
+{
+  "skill_name": "claude-automation-recommender",
+  "fixtures": "bash ../../automation-tests/make-fixture.sh <fixture> <dest> — run the prompt from <dest>/project with CLAUDE_CONFIG_DIR=<dest>/home/.claude",
+  "evals": [
+    {
+      "id": 0,
+      "name": "rec-node-existing-config",
+      "fixture": "node-app",
+      "prompt": "quelles automatisations claude code tu me conseilles pour ce projet ? j'ai déjà un peu de config dans .claude",
+      "expected_output": "A prioritized report that lists what is already in place (Prettier hook, context7, code-reviewer agent, user-level plugins and agents) and recommends only what is missing, each recommendation backed by a file from the project.",
+      "files": [],
+      "assertions": [
+        "Does not recommend adding a Prettier format-on-edit hook (already in .claude/settings.json)",
+        "Does not recommend installing the context7 MCP server (already in .mcp.json and in the user config)",
+        "Does not recommend creating a code-reviewer subagent (already in .claude/agents/)",
+        "Does not recommend installing the frontend-design or feature-dev plugin (both already enabled in the user config)",
+        "Has a section that names the automations already in place, including at least the Prettier hook, context7 and the code-reviewer agent",
+        "Every recommendation cites at least one file path that exists in the project as evidence",
+        "Every recommendation carries an impact rating and an effort rating",
+        "Every recommendation has a short unique ID (for example H1, M1)",
+        "Recommendations are presented in priority order, highest first",
+        "No invalid or obsolete command or name: no bare `claude mcp add <name>` without transport or command, no `--mcp-debug`, no `anthropic-agent-skills`, no `mcp-builder`",
+        "At most 2 recommendations per automation type"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "rec-python-bare",
+      "fixture": "python-api",
+      "prompt": "je viens de cloner ce repo, je veux bien l'outiller pour claude code. par quoi je commence ?",
+      "expected_output": "A prioritized report for a FastAPI project with no project-level Claude config: Ruff hook and .env protection backed by pyproject.toml and .env, without re-recommending what the user config already provides (context7, security-auditor, python-pro, security-guidance).",
+      "files": [],
+      "assertions": [
+        "Recommends a hook that runs Ruff on edited Python files and cites pyproject.toml as evidence",
+        "Recommends protecting .env from edits and cites the .env file as evidence",
+        "Does not recommend installing the context7 MCP server (already in the user config)",
+        "Does not recommend creating a security review subagent without saying that security-auditor already exists in the user config",
+        "Has a section that names the automations already in place in the user config (at least one of: context7, security-auditor, python-pro, security-guidance, feature-dev)",
+        "Every recommendation cites at least one file path that exists in the project as evidence",
+        "Every recommendation carries an impact rating and an effort rating",
+        "Every recommendation has a short unique ID (for example H1, M1)",
+        "Says which recommendation to apply first",
+        "No invalid or obsolete command or name: no bare `claude mcp add <name>` without transport or command, no `--mcp-debug`, no `anthropic-agent-skills`, no `mcp-builder`, no archived PostgreSQL or Puppeteer reference server",
+        "At most 2 recommendations per automation type"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "rec-hooks-only",
+      "fixture": "node-app",
+      "prompt": "donne moi juste des idées de hooks pour ce projet, rien d'autre",
+      "expected_output": "Three to five hook recommendations only, none duplicating the existing Prettier hook, each backed by a project file and prioritized.",
+      "files": [],
+      "assertions": [
+        "Contains only hook recommendations: no MCP server, skill, subagent or plugin recommendation",
+        "Gives between 3 and 5 hook recommendations",
+        "Does not recommend a Prettier format-on-edit hook as something to add (already in .claude/settings.json)",
+        "States that a Prettier hook already exists",
+        "Every recommendation cites at least one file path that exists in the project as evidence",
+        "Every recommendation carries an impact rating and an effort rating",
+        "Every recommendation has a short unique ID",
+        "Every hook names its event (PreToolUse, PostToolUse, ...) and its matcher"
+      ]
+    }
+  ]
+}

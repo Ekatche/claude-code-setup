@@ -43,6 +43,14 @@ SHARED_SKILLS=(
   senior-backend
   senior-frontend
   senior-fullstack
+  cartographie
+)
+
+# Skills that only make sense for Claude Code: they inspect and write its
+# hooks, subagents, plugins and MCP config. Not linked on the agy side.
+CLAUDE_ONLY_SKILLS=(
+  claude-automation-recommender
+  claude-automation-applier
 )
 
 echo "== Claude Code -> $CLAUDE_DIR"
@@ -59,7 +67,7 @@ for f in "$REPO"/claude/agents/*.md; do
 done
 backup_then_link "$REPO/claude/skill-sources" "$CLAUDE_DIR/skill-sources"
 mkdir -p "$CLAUDE_DIR/skills"
-for s in "${SHARED_SKILLS[@]}"; do
+for s in "${SHARED_SKILLS[@]}" "${CLAUDE_ONLY_SKILLS[@]}"; do
   backup_then_link "$REPO/claude/skill-sources/$s" "$CLAUDE_DIR/skills/$s"
 done
 copy_if_absent "$REPO/claude/settings.json" "$CLAUDE_DIR/settings.json"

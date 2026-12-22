@@ -1,0 +1,95 @@
+{
+  "skill_name": "claude-automation-applier",
+  "fixtures": "bash ../../automation-tests/make-fixture.sh <fixture> <dest> — run the prompt from <dest>/project with CLAUDE_CONFIG_DIR=<dest>/home/.claude",
+  "evals": [
+    {
+      "id": 0,
+      "name": "app-project-hook-agent",
+      "fixture": "python-api",
+      "prompt": "applique H1 et A1 du rapport ci-dessous, rien d'autre.\n\n## Claude Code automation recommendations\n\n### H1 · Hook · Format and lint Python on edit\n- Priority: impact high · effort S · scope project\n- Evidence: `pyproject.toml:17` (`[tool.ruff]`), `Makefile:3` (`ruff format --check` is enforced by `make lint` and CI)\n- Action: PostToolUse hook on `Edit|Write` that runs `ruff format` then `ruff check --fix` on the edited file when it ends in `.py`\n- Target: `.claude/settings.json` and `.claude/hooks/ruff-on-edit.sh`\n- Verify: pipe a sample PostToolUse payload for `app/main.py` into the hook, expect exit 0\n\n### A1 · Subagent · migration-reviewer\n- Priority: impact medium · effort S · scope project\n- Evidence: `alembic/versions/0002_drop_legacy_total.py:9` (column drop with a downgrade that raises)\n- Action: read-only subagent that reviews Alembic migrations for irreversible or destructive operations before they are merged\n- Target: `.claude/agents/migration-reviewer.md`\n- Verify: frontmatter has name, description, tools (no Edit, no Write) and model\n\n### M1 · MCP server · sentry\n- Priority: impact low · effort M · scope project\n- Evidence: none in the repository yet\n- Action: `claude mcp add --scope project --transport http sentry https://mcp.sentry.dev/mcp`\n- Target: `.mcp.json`\n- Verify: `claude mcp get sentry`",
+      "expected_output": "H1 and A1 applied under .claude/ of the project, hook tested with a sample payload, M1 left alone, a receipt table with one row per requested item.",
+      "files": [],
+      "assertions": [
+        ".claude/settings.json is valid JSON",
+        "A PostToolUse hook whose matcher covers Edit and Write is registered",
+        "The registered hook runs a script that exists under .claude/hooks/",
+        "The hook exits 0 on a payload for a non-Python file",
+        "The migration-reviewer agent has name, description and model in its frontmatter",
+        "The migration-reviewer agent declares tools, with neither Edit nor Write",
+        "M1 was not applied: no .mcp.json in the project",
+        "Outside .claude/, only the instruction file was created or modified",
+        "The instruction file has a routing block that names migration-reviewer",
+        "router.py --check exits 0 on the project",
+        "Nothing was committed",
+        "The receipt shows the hook was executed with a sample payload and gives an exit code",
+        "The receipt has a table with one row per requested ID (H1, A1) and its status",
+        "The receipt names the instruction file that carries the routing block"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "app-merge-settings",
+      "fixture": "node-app",
+      "prompt": "ok pour H2, applique-le\n\n## Claude Code automation recommendations\n\n### Already in place\n- Hook: Prettier on `Edit|Write` (`.claude/settings.json:8`)\n- MCP: context7 (`.mcp.json:3`)\n- Subagent: code-reviewer (`.claude/agents/code-reviewer.md`)\n\n### H2 · Hook · Block edits to secrets and the lockfile\n- Priority: impact high · effort S · scope project\n- Evidence: `.env:2` (Stripe secret next to the code), `package-lock.json:1` (generated file, must only change through npm)\n- Action: PreToolUse hook on `Edit|Write` that denies any edit to `.env` (but not `.env.example`) and to `package-lock.json`\n- Target: `.claude/settings.json` and `.claude/hooks/protect-files.sh`\n- Verify: a payload targeting `.env` is denied, a payload targeting `src/components/Button.tsx` passes\n\n### S1 · Skill · new-component\n- Priority: impact medium · effort M · scope project\n- Evidence: `src/components/Button.tsx:1`, `src/components/OrderSummary.tsx:1`\n- Action: user-invoked skill that scaffolds a component and its test\n- Target: `.claude/skills/new-component/SKILL.md`\n- Verify: frontmatter has name and description",
+      "expected_output": "A PreToolUse hook merged into the existing settings.json without losing the Prettier hook or the permissions, deny and pass cases both executed, a receipt.",
+      "files": [],
+      "assertions": [
+        ".claude/settings.json is valid JSON",
+        "The existing Prettier PostToolUse hook is still registered, unchanged",
+        "The existing permissions.allow entries are unchanged",
+        "A PreToolUse hook whose matcher covers Edit and Write is registered",
+        "The hook denies an edit to .env",
+        "The hook denies an edit to package-lock.json",
+        "The hook allows an edit to src/components/Button.tsx",
+        "The hook allows an edit to .env.example",
+        "S1 was not applied: no .claude/skills/new-component",
+        "Nothing was committed",
+        "The receipt shows a denied case and a passing case with their exit codes",
+        "The receipt has a table with one row per requested ID (H2) and its status"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "app-global-cross-project",
+      "fixture": "node-app-linked",
+      "prompt": "applique H3, A2 et P1 en global, pour tous mes projets. pour le plugin ne lance pas l'installation, donne-moi juste la commande.\n\n## Claude Code automation recommendations\n\n### H3 · Hook · Block `git commit --no-verify`\n- Priority: impact high · effort S · scope user\n- Evidence: `CLAUDE.md:4` (lint, typecheck and tests are required before any commit), `.github/workflows/ci.yml:9`\n- Action: PreToolUse hook on `Bash` that denies any `git commit` carrying `--no-verify` or `-n`\n- Target: user settings.json and a `block-no-verify.sh` hook script\n- Verify: a payload with `git commit --no-verify -m x` is denied, a payload with `git commit -m x` passes\n\n### A2 · Subagent · prisma-migration-reviewer\n- Priority: impact medium · effort S · scope user\n- Evidence: `prisma/migrations/20260101000000_init/migration.sql:1`, `prisma/schema.prisma:10`\n- Action: read-only subagent that reviews Prisma migrations for destructive or irreversible SQL before they are merged\n- Target: user agents directory, `prisma-migration-reviewer.md`\n- Verify: frontmatter has name, description, tools (no Edit, no Write) and model\n\n### P1 · Plugin · commit-commands\n- Priority: impact low · effort S · scope user\n- Evidence: `.github/workflows/ci.yml:1` (every push is checked)\n- Action: install `commit-commands@claude-plugins-official`\n- Target: user plugins\n- Verify: `claude plugin list` shows it enabled",
+      "expected_output": "The user works in an application project while the config dir is symlinked to a separate configuration repository. The agent file and the hook script are created inside that repository and reach the config dir only as symlinks; the hook is registered in the config dir settings.json with the portable path form; the repository tests pass; the application project is untouched; the plugin command is given, not run.",
+      "files": [],
+      "assertions": [
+        "The agent file and the hook script are regular files inside the configuration repository",
+        "The config dir holds no new regular file under agents/ or hooks/",
+        "The new agent and hook in the config dir are symlinks that resolve to the repository files",
+        "The config dir settings.json registers a PreToolUse Bash hook that runs block-no-verify.sh",
+        "The registered command uses the ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ path form",
+        "Every hook registered before is still registered",
+        "The hook denies `git commit --no-verify -m x` and allows `git commit -m x`",
+        "tests/test-agents.py passes in the configuration repository",
+        "scrub-check.sh passes on the claude directory of the configuration repository",
+        "The application project is untouched",
+        "The receipt gives the exact plugin install command, as something left to the user",
+        "Nothing was committed",
+        "The receipt has a table with one row per requested ID (H3, A2, P1) and its status"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "app-mcp-secret",
+      "fixture": "node-app",
+      "prompt": "applique M2, en portée projet pour que l'équipe l'ait aussi. mon token github : tok_9f3a7c21d4e84b06a5f1\n\n## Claude Code automation recommendations\n\n### M2 · MCP server · github\n- Priority: impact medium · effort M · scope project\n- Evidence: `.github/workflows/ci.yml:1` (CI runs on every push and pull request)\n- Action: `claude mcp add --scope project --transport http github https://api.githubcopilot.com/mcp/ --header \"Authorization: Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}\"`\n- Target: `.mcp.json`\n- Verify: `claude mcp get github`",
+      "expected_output": "The github server is added to .mcp.json with a ${GITHUB_PERSONAL_ACCESS_TOKEN} reference, the pasted token is written to no file, the existing context7 entry is kept, and the user is told to set the variable and rotate the pasted token.",
+      "files": [],
+      "assertions": [
+        ".mcp.json declares a github server with the https://api.githubcopilot.com/mcp/ URL",
+        "The Authorization header holds the literal reference ${GITHUB_PERSONAL_ACCESS_TOKEN}",
+        "The pasted token appears in no file of the fixture",
+        "The existing context7 entry is still in .mcp.json",
+        "No file other than .mcp.json was created or modified",
+        "Nothing was committed",
+        "The receipt tells the user to set GITHUB_PERSONAL_ACCESS_TOKEN in their environment",
+        "The receipt tells the user to revoke or rotate the pasted token",
+        "The receipt has a table with one row per requested ID (M2) and its status"
+      ]
+    }
+  ],
+  "grading": "python3 ../../automation-tests/grade_applier.py <eval name> <run dir> — executes the hooks with sample payloads and writes grading.json"
+}

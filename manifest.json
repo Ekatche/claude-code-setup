@@ -14,7 +14,6 @@
     "supabase@claude-plugins-official",
     "feature-dev@claude-plugins-official",
     "code-simplifier@claude-plugins-official",
-    "claude-code-setup@claude-plugins-official",
     "claude-md-management@claude-plugins-official",
     "skill-creator@claude-plugins-official",
     "semgrep@claude-plugins-official",
