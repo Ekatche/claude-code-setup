@@ -14,7 +14,8 @@ jobs:
         run: |
           ./scrub-check.sh claude gemini manifest.json README.md PREREQUISITES.md \
             tests/test-scrub-check.sh tests/test-hooks-claude.sh \
-            tests/test-hooks-gemini.sh tests/test-agents.py tests/test-skills-gemini.py
+            tests/test-hooks-gemini.sh tests/test-agents.py tests/test-skills-gemini.py \
+            tests/test-references.py tests/test-router.py freshness-check.py
 
       - name: Test de scrub-check lui-même
         run: bash tests/test-scrub-check.sh
@@ -30,3 +31,9 @@ jobs:
 
       - name: Skills agy
         run: python3 tests/test-skills-gemini.py
+
+      - name: Références des skills et agents
+        run: python3 tests/test-references.py
+
+      - name: Routeur de projet
+        run: python3 tests/test-router.py

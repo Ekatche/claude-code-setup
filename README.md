@@ -8,13 +8,15 @@ et **Antigravity / agy** (`~/.gemini/`).
 
 - `claude/` : `CLAUDE.md`, `RTK.md`, `CONTEXT.md`, les hooks Claude Code, les
   agents (dont les spécialistes sync CRM/ERP multi-langages `sync-*`,
-  `hubspot-specialist`, `sftp-file-specialist`, `sylob-specialist`,
+  `hubspot-specialist`, `akuiteo-specialist`, `sftp-file-specialist`, `sylob-specialist`,
   `odoo-specialist`, `sagex3-specialist`), les sources
   de skills partagées (`micro-dev`, `executing-micro-plans`, `adr`,
   `sync-new-usecase`, `sync-new-port`, `sync-audit`, `sync-ship`,
   `sync-debug`, `sync-new-specialist`, `senior-ai-engineer`, `senior-backend`,
-  `senior-frontend`, `senior-fullstack`), et un `settings.json` scrubbé (chemins absolus remplacés par
-  des variables d'environnement).
+  `senior-frontend`, `senior-fullstack`, `cartographie`), deux skills propres à Claude Code
+  (`claude-automation-recommender`, qui recommande hooks, subagents, skills, plugins et serveurs MCP
+  pour un projet, et `claude-automation-applier`, qui applique les recommandations retenues), et un
+  `settings.json` scrubbé (chemins absolus remplacés par des variables d'environnement).
 - `gemini/` : `GEMINI.md`, `AGENTS.md`, les hooks agy portant le même contrat
   que leurs équivalents Claude Code, les skills agy (dont deux nouvelles,
   `code-search` et `ast-grep-search`, qui documentent la doctrine de choix
@@ -25,6 +27,20 @@ et **Antigravity / agy** (`~/.gemini/`).
 - `bootstrap.sh`, `sync.sh`, `drift-check.sh` : les trois scripts qui
   installent, resynchronisent et auditent la configuration (détail plus bas).
 - `scrub-check.sh` : le garde-fou sécurité, exécuté en pre-commit et en CI.
+- `tests/test-references.py` : exécuté en CI, il échoue quand une skill ou un
+  agent cite quelque chose qui n'existe plus (fichier joint, outil, serveur
+  MCP, plugin absent de `manifest.json`), quand un agent n'est pas routé dans
+  `claude/CONTEXT.md`, ou quand il épingle un identifiant de modèle au lieu
+  d'un alias.
+- `claude/freshness.json` et `freshness-check.py` : le registre des fichiers
+  qui portent des faits externes datés (versions d'API, commandes), avec la
+  date de leur dernière vérification et leurs sources (détail plus bas).
+- `claude/skill-sources/claude-automation-applier/scripts/router.py` : écrit,
+  dans le fichier d'instructions d'un projet (`AGENTS.md` s'il est importé par
+  `CLAUDE.md`, sinon `CLAUDE.md`), un bloc de routage généré depuis ses
+  `.claude/agents`, `.claude/skills` et `.claude/commands`. `--check` échoue
+  quand le bloc ne correspond plus aux fichiers. Rien n'est modifié hors des
+  deux marqueurs. Testé par `tests/test-router.py`.
 - `docs/micro/` : les plans micro-dev des changements apportés **à ce repo**.
   Ils décrivent ce qui est amélioré ici et pourquoi. Un plan versionné ici ne
   nomme aucun projet, aucun dépôt applicatif et aucun chemin de module privé —
@@ -42,7 +58,10 @@ et **Antigravity / agy** (`~/.gemini/`).
   nom de machine.
 - Aucun code tiers vendored : ce repo installe des plugins et marketplaces
   publics via leurs dépôts officiels, il ne les recopie pas. Voir `NOTICE`
-  pour l'attribution du contenu qui s'en inspire directement.
+  pour l'attribution du contenu qui s'en inspire directement. Une exception :
+  `claude-automation-recommender` est un fork modifié de la skill du même nom
+  du plugin officiel `claude-code-setup` (Apache-2.0), repris ici pour pouvoir
+  le faire évoluer sans que la mise à jour du plugin n'écrase les changements.
 
 ## Installation
 
@@ -82,6 +101,15 @@ réel de la machine et `manifest.json` (plugins, CLI manquantes, fichiers non
 liés) sans rien corriger lui-même. Corriger silencieusement transformerait
 une information en surprise.
 
+`freshness-check.py` est en lecture seule lui aussi : il liste les fichiers
+de `claude/freshness.json` jamais vérifiés, ou vérifiés depuis plus de
+`max_age_days` jours (90), avec les sources à relire. Il n'est pas lancé en
+CI, parce que son résultat change avec la date et non avec le code. Après
+avoir relu un fichier contre ses sources, on met à jour sa date
+`last_verified` à la main : elle atteste une vérification réellement faite.
+Tout nouvel agent `*-specialist` doit avoir une entrée, sinon
+`tests/test-references.py` échoue.
+
 ## Sécurité
 
 **Ce repo est public.** `scrub-check.sh` tourne en hook pre-commit local
@@ -94,4 +122,4 @@ bugs de `scrub-check.sh` à corriger, pas des exceptions à contourner.
 ## Attribution
 
 Certaines skills et documents de ce repo s'inspirent de projets tiers sous
-licence MIT. Voir `NOTICE` pour le détail des attributions.
+licence MIT ou Apache-2.0. Voir `NOTICE` pour le détail des attributions.

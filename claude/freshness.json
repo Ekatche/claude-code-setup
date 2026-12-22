@@ -1,0 +1,84 @@
+{
+  "max_age_days": 90,
+  "entries": [
+    {
+      "path": "claude/agents/akuiteo-specialist.md",
+      "last_verified": null,
+      "sources": [
+        "https://docs.akuiteo.fr/",
+        "https://erp.akuiteo.fr/docs/api/",
+        "https://www.akuiteo.com/"
+      ]
+    },
+    {
+      "path": "claude/agents/hubspot-specialist.md",
+      "last_verified": null,
+      "sources": [
+        "https://developers.hubspot.com/docs/api/overview",
+        "https://knowledge.hubspot.com/integrations/connect-and-use-hubspot-data-sync"
+      ]
+    },
+    {
+      "path": "claude/agents/odoo-specialist.md",
+      "last_verified": null,
+      "sources": [
+        "https://ecosystem.hubspot.com/marketplace/listing/odoo-data-sync",
+        "https://www.odoo.com/documentation/19.0/developer/reference/external_api.html"
+      ]
+    },
+    {
+      "path": "claude/agents/sagex3-specialist.md",
+      "last_verified": null,
+      "sources": [
+        "https://ecosystem.hubspot.com/marketplace/apps",
+        "https://online-help.sagex3.com/",
+        "https://www.alumio.com",
+        "https://www.apicenter.io"
+      ]
+    },
+    {
+      "path": "claude/agents/sftp-file-specialist.md",
+      "last_verified": null,
+      "sources": []
+    },
+    {
+      "path": "claude/agents/sylob-specialist.md",
+      "last_verified": null,
+      "sources": [
+        "https://forterro-fwe.atlassian.net/wiki/spaces/S9KB",
+        "https://www.sylob.com/fr/partenaires-api"
+      ]
+    },
+    {
+      "path": "claude/skill-sources/claude-automation-recommender/references/hooks.md",
+      "last_verified": "2026-12-22",
+      "sources": []
+    },
+    {
+      "path": "claude/skill-sources/claude-automation-recommender/references/mcp-servers.md",
+      "last_verified": "2026-12-22",
+      "sources": [
+        "https://api.githubcopilot.com/mcp/",
+        "https://mcp.context7.com/mcp",
+        "https://mcp.linear.app/mcp",
+        "https://mcp.sentry.dev/mcp",
+        "https://mcp.supabase.com/mcp"
+      ]
+    },
+    {
+      "path": "claude/skill-sources/claude-automation-recommender/references/plugins.md",
+      "last_verified": "2026-12-22",
+      "sources": []
+    },
+    {
+      "path": "claude/skill-sources/claude-automation-recommender/references/skills.md",
+      "last_verified": "2026-12-22",
+      "sources": []
+    },
+    {
+      "path": "claude/skill-sources/claude-automation-recommender/references/subagents.md",
+      "last_verified": "2026-12-22",
+      "sources": []
+    }
+  ]
+}

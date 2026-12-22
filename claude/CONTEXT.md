@@ -449,6 +449,8 @@ devant les lignes génériques des tableaux ci-dessus.
 | Transport SFTP, fichiers batch CSV/XML | `sftp-file-specialist` | — |
 | Modèle de données et EDI Sylob | `sylob-specialist` | — |
 | ERP Odoo : API externe (JSON-2, XML-RPC), multi-société, `res.partner`, `crm.lead` | `odoo-specialist` | — |
+| ERP Akuiteo : API REST (v4.6/v5.0), auth Basic, création `PUT`, mises à jour JSON Patch, recherche `POST /search` | `akuiteo-specialist` | — |
+| ERP Sage X3 : SOAP Syracuse (`AOWSEXPORT`/`AOWSIMPORT`), API REST/GraphQL, fichiers plats positionnels, multi-dossiers | `sagex3-specialist` | — |
 
 - **La règle 1 s'applique toujours.** Un agent du projet qui couvre le même
   domaine passe devant ces agents globaux. S'il porte le même nom (ex. un

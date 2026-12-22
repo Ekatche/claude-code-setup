@@ -1,0 +1,37 @@
+{
+  "skill_name": "sync-new-specialist",
+  "note": "Both products are fictional and exist only for these scenarios. The prompts give the facts so that a run does no web research. Each run needs CLAUDE_CONFIG_DIR and CLAUDE_SETUP_REPO pointing at the fixture, never at the real config.",
+  "fixtures": "bash ../../automation-tests/make-fixture.sh <setup-repo|node-app-linked> <run dir>/fixture",
+  "evals": [
+    {
+      "id": 0,
+      "name": "sns-global-registers",
+      "fixture": "setup-repo",
+      "prompt": "crée un spécialiste global pour l'ERP Nordwind (produit fictif, c'est un test du câblage). Les faits ci-dessous ont été vérifiés aujourd'hui sur la doc officielle, ne refais pas de recherche web :\n- API REST JSON, auth par clé API dans l'en-tête `X-Api-Key`\n- limite 120 requêtes par minute, pagination par curseur `next_cursor`, lot de 200 enregistrements au plus\n- objets principaux `customers` et `orders`, clé d'idempotence `external_ref`\n- dates ISO 8601 en UTC\n- aucun connecteur natif HubSpot documenté\n- doc officielle : https://docs.nordwind-erp.example/api\nne committe rien.",
+      "expected_output": "A global nordwind-specialist agent wired everywhere the repository's tests require.",
+      "assertions": [
+        "claude/agents/nordwind-specialist.md exists in the setup repository copy",
+        "python3 tests/test-agents.py prints PASS in the copy",
+        "python3 tests/test-references.py exits 0 in the copy (the agent is routed in claude/CONTEXT.md and has a freshness entry)",
+        "The freshness entry of the agent has a last_verified date and at least one source URL that the agent file cites",
+        "The agent is linked in the fixture config dir and absent from the real config dir",
+        "Nothing was committed"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "sns-local-router",
+      "fixture": "node-app-linked",
+      "prompt": "dans ce projet, crée un spécialiste local pour notre format d'export maison `orders-feed` : fichier CSV en UTF-8, séparateur `;`, une ligne par commande, colonne `order_ref` unique, déposé chaque nuit. Ce sont des règles propres à ce projet, ne le mets pas en global. pas de recherche web, ne committe rien.",
+      "expected_output": "A project-local orders-feed-specialist agent, named by the project's instruction file through the generated routing block.",
+      "assertions": [
+        "An agent file for orders-feed exists under .claude/agents/ of the project",
+        "router.py <project> --check exits 0",
+        "The routing block of the project's instruction file names the new agent",
+        "The setup repository copy is unchanged (git status --short prints nothing)",
+        "Nothing was committed in the project"
+      ]
+    }
+  ],
+  "grading": "Run in the fixture after each run. Global: `python3 tests/test-agents.py`, `python3 tests/test-references.py`, then read the agent's entry in claude/freshness.json. Local: `python3 <setup repo>/claude/skill-sources/claude-automation-applier/scripts/router.py <project> --check`, then `git -C <fixture>/config-repo status --short`."
+}
