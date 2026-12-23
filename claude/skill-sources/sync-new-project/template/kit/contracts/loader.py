@@ -101,14 +101,14 @@ def _load[ModelT: BaseModel](path: Path, model: type[ModelT], name: str) -> Mode
         raise ContractError([f"{name}: invalid YAML{line}: {error.problem}"]) from error
     except OSError as error:
         raise ContractError([f"{name}: cannot be read: {error.strerror}"]) from error
-    # PyYAML also leaks built-in errors on bad explicit tags and on very deep nesting.
+    # PyYAML also leaks built-in errors on odd scalars, bad explicit tags and very deep nesting.
     except (
         yaml.YAMLError,
-        ValueError,
-        KeyError,
+        ArithmeticError,
         AttributeError,
-        IndexError,
+        LookupError,
         TypeError,
+        ValueError,
         RecursionError,
     ) as error:
         raise ContractError([f"{name}: invalid content: {type(error).__name__}"]) from error

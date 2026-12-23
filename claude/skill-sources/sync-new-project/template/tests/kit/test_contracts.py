@@ -86,8 +86,21 @@ def test_default_is_required_when_on_unmapped_is_default(project_copy: Path) -> 
         'a: !!int ""\n',
         'a: !!float ""\n',
         "a: " + "[" * 3000 + "\n",
+        "a: 1" + ":00" * 200 + ".0\n",
+        "a: !!timestamp x\n",
     ],
-    ids=["empty", "list", "scalar", "syntax", "bool", "int", "float", "deep"],
+    ids=[
+        "empty",
+        "list",
+        "scalar",
+        "syntax",
+        "bool",
+        "int",
+        "float",
+        "deep",
+        "overflow",
+        "timestamp",
+    ],
 )
 @pytest.mark.parametrize("name", ["flows.yaml", f"mappings/{FIRST}.yaml"])
 def test_empty_file_and_non_mapping_yaml_are_reported(
