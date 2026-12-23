@@ -178,6 +178,7 @@ def case_refused_destination_or_name_writes_nothing():
 
 def case_names_that_break_a_project_are_refused():
     broken = ("ab-", "a--b", "kit", "tests", "docker", "contracts", "mappings", "src", "a" * 42)
+    broken += ("async", "as", "json", "test", "httpx", "yaml")
     with tempfile.TemporaryDirectory() as tmp:
         base = pathlib.Path(tmp)
         for name in broken:
@@ -220,12 +221,15 @@ def case_scaffolded_project_passes_its_own_checks():
     if not shutil.which("uv"):
         print("NOTICE: uv is absent, the checks inside the scaffolded project are skipped")
         return
-    made = project()
-    # --locked first: the renamed uv.lock must still match the renamed pyproject.toml.
-    for command in (("uv", "sync", "--locked"), *(line.split() for line in JOBS.values())):
-        extra = ["-q"] if command[-1] == "pytest" else []
-        done = run(*command, *extra, cwd=made)
-        assert done.returncode == 0, (command, output(done))
+    # A scaffold of its own: any earlier `uv run` would re-lock a shared one and hide a stale lock.
+    with tempfile.TemporaryDirectory() as tmp:
+        made = pathlib.Path(tmp, "project")
+        assert scaffold(made).returncode == 0
+        # --locked first: the renamed uv.lock must still match the renamed pyproject.toml.
+        for command in (("uv", "sync", "--locked"), *(line.split() for line in JOBS.values())):
+            extra = ["-q"] if command[-1] == "pytest" else []
+            done = run(*command, *extra, cwd=made)
+            assert done.returncode == 0, (command, output(done))
 
 
 def case_compose_files_are_valid():

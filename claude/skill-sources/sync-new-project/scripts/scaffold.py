@@ -9,11 +9,13 @@ in which case nothing is written.
 import argparse
 import hashlib
 import json
+import keyword
 import os
 import pathlib
 import re
 import shutil
 import sys
+import tomllib
 from collections.abc import Iterator
 
 TEMPLATE = pathlib.Path(__file__).resolve().parent.parent / "template"
@@ -55,11 +57,34 @@ def _reserved_names() -> set[str]:
     return {path.name for path in TEMPLATE.iterdir() if path.is_dir()} - ignored
 
 
-def _refusal(dest: pathlib.Path, name: str) -> str | None:
+def _taken_modules() -> set[str]:
+    """Import names Python or a locked dependency already owns."""
+    lock = tomllib.loads((TEMPLATE / "uv.lock").read_text(encoding="utf-8"))
+    locked = {
+        package["name"].replace("-", "_")
+        for package in lock["package"]
+        if "editable" not in package["source"]  # the template itself, renamed by the scaffold
+    }
+    # PyYAML is imported as `yaml`; `stdlib_module_names` leaves the `test` package out.
+    return locked | {"yaml", "test"} | sys.stdlib_module_names
+
+
+def _name_refusal(name: str) -> str | None:
     if len(name) not in _NAME_LENGTHS or not _NAME.fullmatch(name):
         return f"invalid project name {name!r}: expected 2 to 41 characters, ^{_NAME.pattern}$"
-    if name.replace("-", "_") in _reserved_names():
+    package = name.replace("-", "_")
+    if package in _reserved_names():
         return f"reserved project name {name!r}: the template already has a folder of that name"
+    if keyword.iskeyword(package) or keyword.issoftkeyword(package):
+        return f"reserved project name {name!r}: a Python keyword cannot be imported"
+    if package in _taken_modules():
+        return f"reserved project name {name!r}: a Python module or a dependency has that name"
+    return None
+
+
+def _refusal(dest: pathlib.Path, name: str) -> str | None:
+    if refusal := _name_refusal(name):
+        return refusal
     if dest.resolve().is_relative_to(TEMPLATE):
         return f"{dest} is inside the template"
     if dest.is_dir():
