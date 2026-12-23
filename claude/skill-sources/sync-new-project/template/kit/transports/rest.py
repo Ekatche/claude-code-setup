@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable, Mapping
 from types import TracebackType
 from typing import Literal, Self
+from urllib.parse import unquote
 
 import httpx
 
@@ -19,7 +20,11 @@ _POOL_TIMEOUT_SECONDS = 10.0
 
 
 class HttpJsonClient:
-    """Call a JSON REST API located under one base URL. TLS is always verified."""
+    """Call a JSON REST API located under one base URL. TLS is always verified.
+
+    A value placed in a path segment must be percent-encoded by the caller
+    (`urllib.parse.quote(value, safe="")`), and query values go through `params`.
+    """
 
     def __init__(
         self,
@@ -122,6 +127,9 @@ class HttpJsonClient:
         # A leading `//` names a host; a query in the path is dropped when `params` is given.
         if not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
             raise TransportError(f"{method} refused: path must be '/...' without query or fragment")
+        # A record id such as `../admin` must not reach another endpoint with the token.
+        if any(unquote(segment) in (".", "..") for segment in path.split("/")):
+            raise TransportError(f"{method} refused: path must not have '.' or '..' segments")
         try:
             return self._client.build_request(
                 method,

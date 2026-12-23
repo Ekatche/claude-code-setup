@@ -113,6 +113,36 @@ def test_unsafe_path_is_refused_before_any_request(path: str) -> None:
     assert "evil" not in str(caught.value)
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/orders/../admin",
+        "/orders/./x",
+        "/orders/%2e%2e/admin",
+        "/orders/%2E%2e/admin",
+        "/orders/.%2e/admin",
+        "/orders/%2E",
+    ],
+)
+def test_dot_segment_is_refused_before_any_request(path: str) -> None:
+    server = Recorder(httpx.Response(200))
+
+    with pytest.raises(TransportError) as caught:
+        rest_client(server).get_json(path, {})
+
+    assert server.requests == []
+    assert str(caught.value) == "GET refused: path must not have '.' or '..' segments"
+
+
+@pytest.mark.parametrize("path", ["/orders/a.b", "/orders/..x"])
+def test_dots_inside_a_segment_are_accepted(path: str) -> None:
+    server = Recorder(httpx.Response(200))
+
+    rest_client(server).get_json(path, {})
+
+    assert server.requests[0].url.path == f"/api{path}"
+
+
 def test_token_is_not_in_repr() -> None:
     assert "test-token" not in repr(rest_client(Recorder(httpx.Response(200))))
 
