@@ -14,7 +14,8 @@ class SourceItem:
     """One record read from a source.
 
     Attributes:
-        ref: Opaque pointer to the record, holding no field value.
+        ref: Opaque pointer to the record, holding no field value. A ref is never reused for
+            another record: a file ref carries the file name, its digest and the line.
         row: The record.
     """
 
@@ -72,7 +73,13 @@ class RecordSource(Protocol):
         ...
 
     def write_back(self, ref: str, target_id: str) -> None:
-        """Store on the source record `ref` the id the target gave to it."""
+        """Store on the source record `ref` the id the target gave to it.
+
+        Raises:
+            RowRejected: `write_back_refused`, this one record is refused: a `HubSpotError`
+                other than `auth`, or for a REST source a 4xx other than 401, 403 and 429.
+            KitError: Anything else is an outage of the source and propagates.
+        """
         ...
 
 
@@ -91,7 +98,8 @@ class RecordTarget(Protocol):
         """Create or update records, as `operations` allows.
 
         Returns:
-            One outcome per record, in the order of `records`.
+            One outcome per record, in the order of `records`. A record forbidden by
+            `operations` is not written and comes back with an error code.
 
         Raises:
             KitError: The target as a whole failed; no record is to blame.

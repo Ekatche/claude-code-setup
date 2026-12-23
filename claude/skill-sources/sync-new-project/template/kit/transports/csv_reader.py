@@ -40,6 +40,19 @@ def read_csv(data: bytes, *, encoding: str, delimiter: str) -> Iterator[ParsedRo
     Raises:
         TransportError: The file cannot be decoded, has no usable header or is not valid CSV.
     """
+    columns, records = _open(data, encoding, delimiter)
+    return (_parse_row(line, cells, columns) for line, cells in records)
+
+
+def read_header(data: bytes, *, encoding: str, delimiter: str) -> list[str]:
+    """Give the column names of a CSV file; see `read_csv` for the arguments and the errors."""
+    return _open(data, encoding, delimiter)[0]
+
+
+def _open(
+    data: bytes, encoding: str, delimiter: str
+) -> tuple[list[str], Iterator[tuple[int, list[str]]]]:
+    """Decode a file and check its header; give the columns and the records left to read."""
     try:
         text = data.decode(encoding)
     except UnicodeDecodeError:
@@ -53,7 +66,7 @@ def read_csv(data: bytes, *, encoding: str, delimiter: str) -> Iterator[ParsedRo
     columns = header[1]
     if len(set(columns)) != len(columns):
         raise TransportError("duplicate_header")
-    return (_parse_row(line, cells, columns) for line, cells in records)
+    return columns, records
 
 
 def _records(stream: io.StringIO, delimiter: str) -> Iterator[tuple[int, list[str]]]:
