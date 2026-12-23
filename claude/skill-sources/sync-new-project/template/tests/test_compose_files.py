@@ -103,7 +103,7 @@ def test_dev_scheduler_is_a_dry_run_that_cannot_leave_the_host() -> None:
 def test_the_dev_stack_is_a_project_of_its_own() -> None:
     base, dev = _load(BASE_FILE).get("name"), _load(DEV_FILE).get("name")
 
-    assert base and dev and base != dev
+    assert base and dev == f"{base}-dev"
 
 
 def test_local_files_of_the_scheduler_outlive_its_container() -> None:

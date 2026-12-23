@@ -47,6 +47,10 @@ et **Antigravity / agy** (`~/.gemini/`).
 - `tests/test-cartographie-scripts.py` : `npx` part du dossier temporaire, le
   HTML brut d'une carte sort en texte dans le PDF, la page porte une CSP et
   Chrome garde son sandbox. Demande le paquet `markdown`.
+- `claude/skill-sources/sync-new-project/` : le gabarit d'un projet de synchro HubSpot ↔ ERP
+  (contrats, kit Python, projet exemple, stack Docker), que `scripts/scaffold.py <dest> --name <nom>`
+  copie et renomme, et `scripts/kit_diff.py <projet>` compare son kit au gabarit. Testé par
+  `tests/test-sync-template.py`.
 - `docs/micro/` : les plans micro-dev des changements apportés **à ce repo**.
   Ils décrivent ce qui est amélioré ici et pourquoi. Un plan versionné ici ne
   nomme aucun projet, aucun dépôt applicatif et aucun chemin de module privé —
@@ -172,6 +176,7 @@ python3 tests/test-references.py
 python3 tests/test-router.py
 python3 tests/test-inventory.py
 python3 tests/test-usage.py
+python3 tests/test-sync-template.py
 uv run --with 'markdown>=3.5' python tests/test-cartographie-scripts.py
 ```
 
