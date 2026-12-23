@@ -87,11 +87,11 @@ def test_a_duplicate_key_in_one_call_is_refused_and_writes_nothing() -> None:
     assert fake.records == {}
 
 
-def test_search_returns_the_window_oldest_first() -> None:
+def test_search_returns_the_window_in_record_id_order() -> None:
     fake, first = seeded()
     fake.batch_upsert("companies", "acme_customer_id", [UpsertInput("B", {"name": "Beta"})])
     fake.update("companies", first, {"name": "Later"})
     found = list(fake.search_modified_since("companies", *WINDOW, ["name"]))
-    assert [r.properties for r in found] == [{"name": "Beta"}, {"name": "Later"}]
-    newest = found[-1].modified_at
-    assert list(fake.search_modified_since("companies", WINDOW[0], newest, ["name"])) == found[:1]
+    assert [r.properties for r in found] == [{"name": "Later"}, {"name": "Beta"}]
+    newest = fake.records["companies"]["A"].modified_at
+    assert list(fake.search_modified_since("companies", WINDOW[0], newest, ["name"])) == found[1:]

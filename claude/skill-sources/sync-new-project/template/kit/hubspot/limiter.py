@@ -1,5 +1,6 @@
 """Client-side throttling of the HubSpot request rates."""
 
+import threading
 from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -25,7 +26,7 @@ class _Window:
 
 
 class RateLimiter:
-    """Hold back calls that would exceed a limit. Not shared between threads."""
+    """Hold back calls that would exceed a limit. One instance can be shared between threads."""
 
     def __init__(
         self,
@@ -50,13 +51,14 @@ class RateLimiter:
         self._clock = clock
         self._sleep = sleep
         self._blocked_until = 0.0
+        self._lock = threading.Lock()
 
     def acquire(self, kind: Literal["api", "search"]) -> None:
         """Wait until one more call of this kind is allowed, then count it."""
         window = self._windows[kind]
-        while (delay := self._delay(window)) > 0:
+        # The check and the count are one step; the wait happens outside the lock.
+        while (delay := self._admit(window)) > 0:
             self._sleep(delay)
-        window.calls.append(self._clock())
 
     def observe(self, headers: Mapping[str, str]) -> None:
         """Hold every call back when the response says the server window is used up.
@@ -68,8 +70,14 @@ class RateLimiter:
         remaining = found.get("x-hubspot-ratelimit-remaining")
         interval = found.get("x-hubspot-ratelimit-interval-milliseconds", "")
         if remaining == "0" and interval.isdecimal():
-            self._blocked_until = self._clock() + int(interval) / 1000
+            with self._lock:
+                self._blocked_until = self._clock() + int(interval) / 1000
 
-    def _delay(self, window: _Window) -> float:
-        now = self._clock()
-        return max(window.wait(now), self._blocked_until - now)
+    def _admit(self, window: _Window) -> float:
+        """Count the call if it fits now; otherwise return the seconds to wait."""
+        with self._lock:
+            now = self._clock()
+            delay = max(window.wait(now), self._blocked_until - now)
+            if delay <= 0:
+                window.calls.append(now)
+            return delay

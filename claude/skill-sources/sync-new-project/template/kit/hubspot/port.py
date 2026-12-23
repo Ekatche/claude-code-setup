@@ -108,5 +108,8 @@ class HubSpotPort(Protocol):
     def search_modified_since(
         self, object_type: str, since: datetime, until: datetime, properties: Sequence[str]
     ) -> Iterator[HubSpotRecord]:
-        """Yield the records last changed in `[since, until)`, oldest first."""
+        """Yield the records last changed in `[since, until)`, in ascending record id order.
+
+        The order is not chronological: a caller advances its cursor after the last record only.
+        """
         ...

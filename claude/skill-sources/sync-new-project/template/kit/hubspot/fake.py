@@ -71,7 +71,7 @@ class FakeHubSpot:
             for record in self.records.get(object_type, {}).values()
             if since <= record.modified_at < until
         ]
-        for record in sorted(window, key=lambda record: record.modified_at):
+        for record in sorted(window, key=lambda record: int(record.hubspot_id)):
             wanted = {name: record.properties.get(name) for name in properties}
             yield replace(record, properties=wanted)
 
