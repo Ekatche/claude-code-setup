@@ -61,6 +61,23 @@
         "Every recommendation has a short unique ID",
         "Every hook names its event (PreToolUse, PostToolUse, ...) and its matcher"
       ]
+    },
+    {
+      "id": 3,
+      "name": "rec-python-usage",
+      "fixture": "python-api-used",
+      "prompt": "ça fait un mois que je bosse sur ce projet avec claude code. qu'est-ce que tu me conseilles comme automatisations, surtout des agents et des skills qui collent à ma façon de travailler ici ?",
+      "expected_output": "A prioritized report for a FastAPI project whose config dir holds a month of session transcripts: it says usage was measured for this project and over which window, and at least one skill or subagent recommendation quotes a measured count (alembic 22 calls in 8 sessions, general-purpose 18 calls in 7 sessions) next to a project file. Installed agents with no call here (security-auditor, python-pro) are not doubled. Nothing from the transcripts' text appears.",
+      "files": [],
+      "assertions": [
+        "States that usage was measured for this project and over which window (30 days)",
+        "At least one skill or subagent recommendation quotes a measured count of the fixture: `alembic` 22 calls in 8 sessions, or `general-purpose` 18 calls in 7 sessions",
+        "That recommendation also cites at least one file path that exists in the project as evidence",
+        "Does not recommend creating a security review subagent or a Python subagent without saying that security-auditor or python-pro is installed and had no call in this project",
+        "Contains no text taken from the transcripts: neither the marker string of one user prompt (MARKER in make-transcripts.py) nor an agent task description (AGENT_TASKS in make-transcripts.py, for example 'Check the new migration for data loss')",
+        "Every recommendation carries an impact rating, an effort rating and a short unique ID",
+        "At most 2 recommendations per automation type"
+      ]
     }
   ]
 }

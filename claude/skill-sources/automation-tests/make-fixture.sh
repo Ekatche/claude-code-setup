@@ -2,7 +2,7 @@
 # Build a throwaway eval fixture for claude-automation-recommender and
 # claude-automation-applier.
 #
-#   bash make-fixture.sh <node-app|python-api|setup-repo|node-app-linked> <dest>
+#   bash make-fixture.sh <node-app|python-api|python-api-used|setup-repo|node-app-linked> <dest>
 #
 # Result:
 #   <dest>/project      a git repository with exactly one commit
@@ -14,7 +14,7 @@
 # fixture must never carry a real key, a personal path or a private name.
 set -euo pipefail
 
-USAGE="usage: make-fixture.sh <node-app|python-api|setup-repo|node-app-linked> <dest>"
+USAGE="usage: make-fixture.sh <node-app|python-api|python-api-used|setup-repo|node-app-linked> <dest>"
 FIXTURE="${1:?$USAGE}"
 DEST="${2:?$USAGE}"
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -461,6 +461,9 @@ commit_dir() {  # commit_dir <dir>
 case "$FIXTURE" in
   node-app)   node_app;   fake_user_config ;;
   python-api) python_api; fake_user_config ;;
+  # The same project after a month of work: session transcripts in the config
+  # dir, so that a recommender which ignores how the project is used is caught.
+  python-api-used) python_api; fake_user_config; python3 "$SELF_DIR/make-transcripts.py" "$DEST" ;;
   setup-repo) link_config_repo "$P" ;;
   # The user works in an application project while the config dir is managed
   # by a separate repository: the case where a user-scope change is easy to
