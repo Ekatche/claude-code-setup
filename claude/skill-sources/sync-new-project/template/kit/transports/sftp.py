@@ -22,10 +22,12 @@ from kit.transports.files import (
     ArchiveFolder,
     RemoteFile,
     archive_name,
-    check_name,
     check_size,
-    matching,
+    listing,
     read_capped,
+    split_movable,
+    split_name,
+    split_pattern,
 )
 
 CONNECT_TIMEOUT_SECONDS = 10.0
@@ -58,6 +60,14 @@ def _transport_errors() -> Iterator[None]:
         raise TransportError("host_key_mismatch") from None
     except (paramiko.SSHException, paramiko.SFTPError, OSError, EOFError, UnicodeError) as error:
         raise TransportError(f"sftp_failed: {type(error).__name__}") from None
+
+
+def _load_known_hosts(client: paramiko.SSHClient, path: Path) -> None:
+    """Load the accepted host keys; a corrupt line is reported without its content."""
+    try:
+        client.load_host_keys(str(path))
+    except (paramiko.hostkeys.InvalidHostKey, ValueError):
+        raise TransportError("invalid_known_hosts") from None
 
 
 def _open_sftp(client: paramiko.SSHClient) -> paramiko.SFTPClient:
@@ -107,13 +117,18 @@ def _remote_files(entries: list[paramiko.SFTPAttributes]) -> Iterator[RemoteFile
         yield RemoteFile(entry.filename, entry.st_size, modified_at)
 
 
-def _ensure_folder(sftp: paramiko.SFTPClient, folder: str) -> None:
-    """Create an archive folder, refusing a link or anything else under its name."""
-    if not _exists(sftp, folder):
-        sftp.mkdir(folder)
+def _check_folder(sftp: paramiko.SFTPClient, folder: str, refusal: str) -> None:
+    """Refuse a link or anything but a folder; a missing one raises `FileNotFoundError`."""
     mode = sftp.lstat(folder).st_mode
     if mode is None or not stat.S_ISDIR(mode):
-        raise TransportError("archive_folder_invalid")
+        raise TransportError(refusal)
+
+
+def _ensure_folder(sftp: paramiko.SFTPClient, folder: str) -> None:
+    """Create an archive folder if needed, then check it."""
+    if not _exists(sftp, folder):
+        sftp.mkdir(folder)
+    _check_folder(sftp, folder, "archive_folder_invalid")
 
 
 def _upload(sftp: paramiko.SFTPClient, temporary: str, target: str, data: bytes) -> None:
@@ -174,23 +189,31 @@ class SftpFileTransport:
         self._known_hosts_path = known_hosts_path
 
     def list(self, pattern: str) -> builtins.list[RemoteFile]:
-        """Give the regular files matching a glob pattern, oldest first, then by name."""
+        """Give the regular files matching a pattern, oldest first, then by name."""
+        folder, file_pattern = split_pattern(pattern)
         with self._session() as sftp:
-            return matching(_remote_files(sftp.listdir_attr(self._root)), pattern)
+            try:
+                directory = self._directory(sftp, folder)
+            except FileNotFoundError:
+                sftp.stat(self._root)  # a missing root is an error, a missing folder is not
+                return []
+            return listing(_remote_files(sftp.listdir_attr(directory)), folder, file_pattern)
 
     def read(self, name: str) -> bytes:
         """Give the content of a file of at most `MAX_FILE_BYTES`."""
-        path = self._path(name)
+        folder, file = split_name(name)
         with self._session() as sftp:
+            path = posixpath.join(self._directory(sftp, folder), file)
             check_size(_file_size(sftp, path))
             with sftp.open(path, "rb") as remote:
                 return read_capped(remote.read)
 
     def write_atomic(self, name: str, data: bytes) -> None:
         """Write `<name>.tmp`, then rename it. An existing `name` is never overwritten."""
-        target = self._path(name)
-        temporary = f"{target}.tmp"
+        folder, file = split_name(name)
         with self._session() as sftp:
+            target = posixpath.join(self._directory(sftp, folder), file)
+            temporary = f"{target}.tmp"
             if _exists(sftp, target):
                 raise TransportError("target_exists")
             try:
@@ -201,23 +224,29 @@ class SftpFileTransport:
         _logger.info("file_written", extra={"fields": {"file": name, "size": len(data)}})
 
     def move(self, name: str, folder: ArchiveFolder) -> str:
-        """Archive a file and give its archived name. An existing archive is never overwritten."""
-        source = self._path(name)
-        archived = archive_name(name)
-        directory = posixpath.join(self._root, folder)
-        target = posixpath.join(directory, archived)
+        """Archive a file into `<root>/<folder>/` and give its name there."""
+        source_folder, file = split_movable(name)
+        archived = archive_name(file)
         with self._session() as sftp:
+            source = posixpath.join(self._directory(sftp, source_folder), file)
             _file_size(sftp, source)
+            directory = posixpath.join(self._root, folder)
             _ensure_folder(sftp, directory)
+            target = posixpath.join(directory, archived)
             if _exists(sftp, target):
                 raise TransportError("archive_name_taken")
             sftp.rename(source, target)
         fields = {"file": name, "folder": folder, "archived": archived}
         _logger.info("file_archived", extra={"fields": fields})
-        return archived
+        return f"{folder}/{archived}"
 
-    def _path(self, name: str) -> str:
-        return posixpath.join(self._root, check_name(name))
+    def _directory(self, sftp: paramiko.SFTPClient, folder: str) -> str:
+        """Give the remote path of the root, or of one of its folders once checked."""
+        if not folder:
+            return self._root
+        directory = posixpath.join(self._root, folder)
+        _check_folder(sftp, directory, "folder_invalid")
+        return directory
 
     @contextmanager
     def _session(self) -> Iterator[paramiko.SFTPClient]:
@@ -225,7 +254,7 @@ class SftpFileTransport:
         client = paramiko.SSHClient()
         try:
             with _transport_errors():
-                client.load_host_keys(str(self._known_hosts_path))
+                _load_known_hosts(client, self._known_hosts_path)
                 client.set_missing_host_key_policy(_RefuseUnknownHost())
                 self._connect(client)
                 yield _open_sftp(client)

@@ -135,10 +135,34 @@ def test_a_missing_known_hosts_file_is_refused(tmp_path: Path) -> None:
         _transport(1, tmp_path / "absent").list("*")
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "example.invalid ssh-rsa AAAAB3NzaC1yc2E",  # truncated base64
+        "example.invalid ssh-rsa AAAAB3NzaC1yc2E=",  # key without its numbers
+    ],
+)
+def test_a_corrupt_known_hosts_line_is_a_transport_error(tmp_path: Path, line: str) -> None:
+    known_hosts = tmp_path / "known_hosts"
+    known_hosts.write_text(line + "\n")
+
+    with pytest.raises(TransportError) as caught:
+        _transport(1, known_hosts).list("*")
+
+    assert str(caught.value) == "invalid_known_hosts"
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
 def test_names_escaping_the_root_are_refused_before_connecting(tmp_path: Path) -> None:
     transport = _transport(1, tmp_path / "absent")
 
-    for name in ("../x", "/etc/passwd"):
+    for pattern in ("*/a.csv", "a/b/*", "../*"):
+        with pytest.raises(TransportError, match="invalid_pattern"):
+            transport.list(pattern)
+    with pytest.raises(TransportError, match="already_archived"):
+        transport.move("processed/a.csv", "failed")
+    for name in ("../x", "/etc/passwd", "a/b/c"):
         with pytest.raises(TransportError, match="invalid_name"):
             transport.read(name)
         with pytest.raises(TransportError, match="invalid_name"):

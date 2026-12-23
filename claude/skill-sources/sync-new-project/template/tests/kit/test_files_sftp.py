@@ -55,6 +55,8 @@ def remote_root(session: paramiko.SFTPClient) -> Iterator[str]:
     """Yield a directory created for this test under the login directory, then remove it."""
     name = f"transport-test-{uuid.uuid4().hex}"
     session.mkdir(name)
+    for folder in ("incoming", "processed", "failed"):
+        session.mkdir(f"{name}/{folder}")
     try:
         yield name
     finally:
@@ -85,8 +87,9 @@ def test_write_list_read_and_move(transport: SftpFileTransport) -> None:
     assert [(item.name, item.size) for item in transport.list("*")] == [("a.csv", len(data))]
     assert transport.read("a.csv") == data
     archived = transport.move("a.csv", "processed")
-    assert archived.endswith("Z_a.csv")
+    assert archived.startswith("processed/") and archived.endswith("Z_a.csv")
     assert transport.list("*") == []
+    assert transport.read(archived) == data
 
 
 def test_write_atomic_never_overwrites(transport: SftpFileTransport) -> None:
@@ -165,6 +168,7 @@ def test_read_refuses_a_symbolic_link(
 def test_move_refuses_an_archive_folder_that_is_not_a_folder(
     transport: SftpFileTransport, session: paramiko.SFTPClient, remote_root: str, kind: str
 ) -> None:
+    session.rmdir(f"{remote_root}/processed")
     if kind == "file":
         _plant(session, f"{remote_root}/processed", b"x")
     else:
@@ -178,3 +182,56 @@ def test_move_refuses_an_archive_folder_that_is_not_a_folder(
     assert transport.read("a.csv") == b"abc"
     if kind == "linked_folder":
         assert session.listdir(f"{remote_root}/elsewhere") == []
+
+
+def test_the_inbox_is_listed_read_and_archived_beside_itself(
+    transport: SftpFileTransport, session: paramiko.SFTPClient, remote_root: str
+) -> None:
+    transport.write_atomic("incoming/companies_1.csv", b"one")
+
+    found = transport.list("incoming/companies_*.csv")
+
+    assert [item.name for item in found] == ["incoming/companies_1.csv"]
+    assert transport.read(found[0].name) == b"one"
+    archived = transport.move(found[0].name, "processed")
+    assert archived.startswith("processed/")
+    assert session.listdir(f"{remote_root}/incoming") == []
+    assert [item.name for item in transport.list("processed/*_companies_1.csv")] == [archived]
+    assert transport.read(archived) == b"one"
+
+
+def test_move_creates_a_missing_archive_folder(
+    transport: SftpFileTransport, session: paramiko.SFTPClient, remote_root: str
+) -> None:
+    session.rmdir(f"{remote_root}/failed")
+    transport.write_atomic("incoming/a.csv", b"abc")
+
+    assert transport.read(transport.move("incoming/a.csv", "failed")) == b"abc"
+
+
+def test_a_missing_folder_lists_nothing_and_is_not_created(
+    transport: SftpFileTransport, session: paramiko.SFTPClient, remote_root: str
+) -> None:
+    assert transport.list("outgoing/*.csv") == []
+    with pytest.raises(TransportError, match="sftp_failed: FileNotFoundError"):
+        transport.write_atomic("outgoing/a.csv", b"abc")
+    assert "outgoing" not in session.listdir(remote_root)
+
+
+def test_a_linked_folder_segment_is_refused(
+    transport: SftpFileTransport, session: paramiko.SFTPClient, remote_root: str
+) -> None:
+    session.rmdir(f"{remote_root}/incoming")
+    session.mkdir(f"{remote_root}/elsewhere")
+    _plant(session, f"{remote_root}/elsewhere/a.csv", b"kept")
+    session.symlink("elsewhere", f"{remote_root}/incoming")
+
+    with pytest.raises(TransportError, match="folder_invalid"):
+        transport.list("incoming/*")
+    with pytest.raises(TransportError, match="folder_invalid"):
+        transport.read("incoming/a.csv")
+    with pytest.raises(TransportError, match="folder_invalid"):
+        transport.write_atomic("incoming/b.csv", b"new")
+    with pytest.raises(TransportError, match="folder_invalid"):
+        transport.move("incoming/a.csv", "processed")
+    assert session.listdir(f"{remote_root}/elsewhere") == ["a.csv"]
