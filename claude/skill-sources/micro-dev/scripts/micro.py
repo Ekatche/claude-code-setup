@@ -191,6 +191,15 @@ def build_digest(month: str, cards: list[Card], fast_lines: list[str], prefix: s
     return "\n\n".join(blocks) + "\n"
 
 
+def digest_mode(digest: pathlib.Path) -> int:
+    """Permissions of the digest to replace, or those of any new file under the process umask."""
+    if digest.is_file() and not digest.is_symlink():
+        return digest.stat().st_mode & 0o777
+    mask = os.umask(0)  # the umask can only be read by setting it
+    os.umask(mask)
+    return 0o666 & ~mask
+
+
 def write_digest(digest: pathlib.Path, text: str) -> None:
     """Replace `digest` in one step. A new file with a random name: no link planted in the repository is followed."""
     handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=digest.parent, delete=False)
@@ -198,7 +207,7 @@ def write_digest(digest: pathlib.Path, text: str) -> None:
     try:
         with handle:
             handle.write(text)
-        draft.chmod(0o644)  # a temporary file is private to its owner, a digest is a normal file
+        draft.chmod(digest_mode(digest))  # a temporary file is private to its owner
         os.replace(draft, digest)
     finally:
         draft.unlink(missing_ok=True)  # still there only when a step above failed

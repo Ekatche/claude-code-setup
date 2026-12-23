@@ -93,8 +93,11 @@ def touched_files(lines: list[str]) -> tuple[str, ...]:
 
 
 def listed_files(value: str) -> tuple[str, ...]:
-    """Paths of a card's `files` value: separated by commas, with or without backticks."""
-    names = (part.strip("` ") for part in value.split(","))
+    """Paths of a card's `files` value: separated by commas, with or without backticks.
+
+    A part with backticked spans gives those spans only, so a note next to a path is left out.
+    """
+    names = (name for part in value.split(",") for name in BACKTICKED.findall(part) or [part.strip("` ")])
     return tuple(name for name in names if name)
 
 

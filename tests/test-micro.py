@@ -172,6 +172,11 @@ def case_recall_reads_three_stores_and_plans_without_card():
         path.write_text(path.read_text(encoding="utf-8").replace("bare/one.py,", "`bare/one.py`, ,"), encoding="utf-8")
         for name in ("bare/one.py", "bare/two.py"):                   # backticks on one name only
             assert "  files: `bare/one.py`, `bare/two.py`\n" in run(app, "recall", name).stdout
+        text = path.read_text(encoding="utf-8")
+        for value in ("`bare/one.py` (new), bare/two.py", "`bare/one.py` and `bare/two.py`"):
+            path.write_text(text.replace("`bare/one.py`, , bare/two.py", value), encoding="utf-8")
+            out = run(app, "recall", "bare/one.py").stdout
+            assert "  files: `bare/one.py`, `bare/two.py`\n" in out, value
         card = (("mix/a.py", "mix/b.py"), "a change", "a reason", "nothing")
         mixed = digest(app, month(-4), [("20260601-mixed", card)])
         mixed.write_text(mixed.read_text(encoding="utf-8").replace("`mix/b.py`", "mix/b.py"), encoding="utf-8")
@@ -186,7 +191,8 @@ def case_compact_writes_the_digest_and_is_repeatable():
     with world() as app, tempfile.TemporaryDirectory() as elsewhere:
         repo, archive = app.parent, app / "docs" / "micro" / "archive"
         (app / ".gitignore").write_text(".DS_Store\n", encoding="utf-8")
-        plan(app, f"archive/{old}", A, card=(("api/format.py",), "rounds half-up", "gaps of 0.01", "Decimal only"))
+        noted = plan(app, f"archive/{old}", A, card=(("api/format.py",), "rounds half-up", "gaps of 0.01", "Decimal only"))
+        noted.write_text(noted.read_text(encoding="utf-8").replace("py`\n", "py` (new)\n"), encoding="utf-8")
         plan(app, f"archive/{old}", B, task="Fix b", scope="- **Files touched**: `src/b.py`")
         folder = plan(app, f"archive/{old}", C, card=(("c.py", "c2.py"), "c changed", "c why", "c watch")).parent
         mixed = (folder / "PLAN.md").read_text(encoding="utf-8").replace("`c2.py`", "c2.py")
@@ -212,6 +218,9 @@ def case_compact_writes_the_digest_and_is_repeatable():
         assert outside.read_text(encoding="utf-8") == "untouched\n" and not (archive / f"{old}.md").is_symlink()
         assert {path.name for path in archive.iterdir()} == {old, f"{old}.md", f".{old}.md.tmp"}
         d = (archive / f"{old}.md").read_text(encoding="utf-8")
+        mask = os.umask(0)
+        os.umask(mask)
+        assert (archive / f"{old}.md").stat().st_mode & 0o777 == 0o666 & ~mask   # a new digest follows the umask
         assert outcome((("api/format.py",), "rounds half-up", "gaps of 0.01", "Decimal only")) in d
         assert outcome((("c.py", "c2.py"), "c changed", "c why", "c watch")) in d
         assert "- task: Fix b" in d and "- files: `src/b.py`" in d
@@ -245,7 +254,9 @@ def case_compact_writes_the_digest_and_is_repeatable():
         assert (archive / f"{old}.md").read_text(encoding="utf-8") == d
         (archive / old / U).rename(archive / old / LATE)
         commit_all(app)
+        (archive / f"{old}.md").chmod(0o600)
         run(app, "compact", "--apply")
+        assert (archive / f"{old}.md").stat().st_mode & 0o777 == 0o600   # a rebuilt digest keeps its mode
         d = (archive / f"{old}.md").read_text(encoding="utf-8")
         assert all(d.count(f"## {s}\n") == 1 for s in (A, B, C, LATE)) and d.count(f"- {old}-12 ") == 1
         assert "- task: Fix b" in d and not (archive / old).exists()
