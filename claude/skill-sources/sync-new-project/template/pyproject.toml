@@ -31,6 +31,14 @@ addopts = "-m 'not integration'"
 [tool.ruff]
 line-length = 100
 
+# The project package has a section of its own: the scaffold renames it, and the import order
+# must not depend on how the new name sorts against `kit`.
+[tool.ruff.lint.isort]
+section-order = ["future", "standard-library", "third-party", "first-party", "project", "local-folder"]
+
+[tool.ruff.lint.isort.sections]
+project = ["client_sync"]
+
 [tool.mypy]
 strict = true
 mypy_path = "src"

@@ -176,6 +176,35 @@ def case_refused_destination_or_name_writes_nothing():
         assert scaffold(base / "empty").returncode == 0
 
 
+def case_names_that_break_a_project_are_refused():
+    broken = ("ab-", "a--b", "kit", "tests", "docker", "contracts", "mappings", "src", "a" * 42)
+    with tempfile.TemporaryDirectory() as tmp:
+        base = pathlib.Path(tmp)
+        for name in broken:
+            done = scaffold(base / "new", name)
+            assert done.returncode == 2, (name, output(done))
+            assert len(done.stderr.splitlines()) == 1, (name, output(done))
+        assert list(base.iterdir()) == []
+        for name in ("two-parts", "ab", "a" * 41):
+            done = scaffold(base / name, name)
+            assert done.returncode == 0, (name, output(done))
+
+
+def case_imports_stay_sorted_whatever_the_name():
+    if not shutil.which("uv"):
+        print("NOTICE: uv is absent, the lint of renamed projects is skipped")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        # Names on both sides of `kit`, the longest one included: import lines grow with it.
+        for name in ("zz-last", "z" * 41):
+            made = pathlib.Path(tmp, name)
+            assert scaffold(made, name).returncode == 0
+            # The ruff of the shared project (same lock), the configuration of the one checked:
+            # the verdict of its own `uv run ruff check .`, without one environment per name.
+            done = run("uv", "run", "--project", project(), "ruff", "check", ".", cwd=made)
+            assert done.returncode == 0, (name, output(done))
+
+
 def case_template_files_stay_short():
     too_long = []
     for path, content in files(TEMPLATE).items():

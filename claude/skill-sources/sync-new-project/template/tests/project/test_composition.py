@@ -5,8 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from client_sync.entrypoints.composition import Adapters, build_state
-from client_sync.infrastructure.acme_erp import AcmeOrderTarget
 from kit.contracts.loader import load_flows, load_mapping
 from kit.contracts.models import Flow, MappingFile
 from kit.errors import ContractError, TransportError
@@ -17,6 +15,9 @@ from kit.settings import Settings
 from kit.state.memory import InMemoryStateStore
 from kit.state.postgres import PostgresStateStore
 from kit.transports.rest import HttpJsonClient
+
+from client_sync.entrypoints.composition import Adapters, build_state
+from client_sync.infrastructure.acme_erp import AcmeOrderTarget
 
 ROOT = Path(__file__).resolve().parents[2]
 ENVIRON = {

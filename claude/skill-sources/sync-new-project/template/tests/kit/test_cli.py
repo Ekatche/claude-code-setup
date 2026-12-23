@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from client_sync.entrypoints import composition
 from kit.cli import main
 from kit.contracts.models import Flow, MappingFile
 from kit.errors import TransportError
@@ -21,6 +20,8 @@ from kit.state.port import DeadLetter, StateStore
 from tests.conftest import ROOT
 from tests.helpers import edit_yaml
 from tests.kit.fakes import FakeSource, FakeTarget, item
+
+from client_sync.entrypoints import composition
 
 FLOW = "acme-companies-to-hubspot"
 DEALS = "hubspot-deals-to-acme"

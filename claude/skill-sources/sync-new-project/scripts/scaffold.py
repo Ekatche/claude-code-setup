@@ -18,7 +18,8 @@ from collections.abc import Iterator
 
 TEMPLATE = pathlib.Path(__file__).resolve().parent.parent / "template"
 MANIFEST_NAME = "MANIFEST.json"
-_NAME = re.compile(r"[a-z][a-z0-9-]{1,40}")
+_NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+_NAME_LENGTHS = range(2, 42)
 _TOKEN = re.compile(rb"client-sync|client_sync")
 _PACKAGE_DIR = ("src", "client_sync")
 _LOCAL_DIRS = {".venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
@@ -48,9 +49,17 @@ def kit_version() -> str:
     return (TEMPLATE / "kit" / "KIT_VERSION").read_text(encoding="utf-8").strip()
 
 
+def _reserved_names() -> set[str]:
+    """Folders of the template: a project package of the same name would collide with one."""
+    ignored = _LOCAL_DIRS | {"var"}
+    return {path.name for path in TEMPLATE.iterdir() if path.is_dir()} - ignored
+
+
 def _refusal(dest: pathlib.Path, name: str) -> str | None:
-    if not _NAME.fullmatch(name):
-        return f"invalid project name {name!r}: expected ^{_NAME.pattern}$"
+    if len(name) not in _NAME_LENGTHS or not _NAME.fullmatch(name):
+        return f"invalid project name {name!r}: expected 2 to 41 characters, ^{_NAME.pattern}$"
+    if name.replace("-", "_") in _reserved_names():
+        return f"reserved project name {name!r}: the template already has a folder of that name"
     if dest.resolve().is_relative_to(TEMPLATE):
         return f"{dest} is inside the template"
     if dest.is_dir():

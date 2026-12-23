@@ -6,12 +6,13 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from client_sync.infrastructure.acme_erp import AcmeOrderTarget
 from kit.errors import PartialWrite, TransportError
 from kit.http.retry import RetryPolicy
 from kit.mapping.engine import MappedRecord
 from kit.runner.ports import WriteOutcome
 from kit.transports.rest import HttpJsonClient
+
+from client_sync.infrastructure.acme_erp import AcmeOrderTarget
 
 BOTH = frozenset({"create", "update"})
 Handler = Callable[[httpx.Request], httpx.Response]

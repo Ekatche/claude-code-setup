@@ -5,8 +5,6 @@ from datetime import UTC, datetime
 
 from pydantic import SecretStr
 
-from client_sync.domain import transforms as _transforms  # noqa: F401 (registers them)
-from client_sync.infrastructure.acme_erp import AcmeOrderTarget
 from kit.contracts.models import Flow, MappingFile
 from kit.errors import ContractError
 from kit.hubspot.client import HubSpotClient
@@ -20,6 +18,9 @@ from kit.transports.files import FileTransport
 from kit.transports.local import LocalFileTransport
 from kit.transports.rest import HttpJsonClient
 from kit.transports.sftp import SftpFileTransport
+
+from client_sync.domain import transforms as _transforms  # noqa: F401 (registers them)
+from client_sync.infrastructure.acme_erp import AcmeOrderTarget
 
 _SFTP_PORT = 22
 
