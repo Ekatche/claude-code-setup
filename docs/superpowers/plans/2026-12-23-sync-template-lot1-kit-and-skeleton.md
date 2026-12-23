@@ -1,5 +1,7 @@
 # Sync Project Template — Lot 1 (contracts, kit core, skeleton, Docker) Implementation Plan
 
+> Superseded on 2026-12-23 by the simple design: `docs/superpowers/specs/2026-12-23-sync-template-simple-design.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A template in the setup repository from which `scaffold.py` creates a runnable HubSpot ↔ ERP synchronization project: validated contracts, a Python kit, an example flow that runs in dry-run with no client system, and a Docker stack.

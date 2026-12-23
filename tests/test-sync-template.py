@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""The sync project template: scaffold.py, kit_diff.py and the project they produce.
+"""The sync project template: scaffold.py, the project it produces and its size budget.
 
-Each case runs the real command lines on projects scaffolded into throwaway
-folders. Stdlib only; the checks inside a scaffolded project need uv (and its
-package index on a cold cache), the compose check needs the Docker CLI. Both
-are skipped with a notice when absent.
+Each case runs the real command line on folders thrown away afterwards. Stdlib
+only; the checks inside a scaffolded project need uv (and its package index on a
+cold cache) and are skipped with a notice without it.
 """
-import functools
-import hashlib
-import json
 import os
 import pathlib
 import re
@@ -20,16 +16,15 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILL = ROOT / "claude" / "skill-sources" / "sync-new-project"
 TEMPLATE = SKILL / "template"
-SCAFFOLD = SKILL / "scripts" / "scaffold.py"
-KIT_DIFF = SKILL / "scripts" / "kit_diff.py"
 NAME = "demo-sync"
 CACHES = {".venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", "var"}
-TOKEN = re.compile(rb"client[-_]sync")
-JOBS = {
-    "lint": "uv run ruff check .",
-    "typecheck": "uv run mypy",
-    "test": "uv run pytest",
-    "validate": "uv run python -m kit validate",
+EXPECTED = {
+    ".env.example", ".gitignore", ".gitlab-ci.yml", "Makefile", "README.md", "VERSION",
+    "pyproject.toml", "uv.lock", "scheduler.py", "docker/Dockerfile", "docker/compose.yaml",
+    "docker/Dockerfile.dockerignore", "flows/companies.py", "flows/deals.py",
+    "lib/config.py", "lib/csvfile.py", "lib/files.py", "lib/hubspot.py", "lib/hubspot_send.py", "lib/mapping.py",
+    "lib/state.py", "mappings/companies.json", "mappings/deals.json",
+    "tests/test_flows.py", "tests/test_hubspot.py", "tests/test_mapping.py",
 }
 
 
@@ -44,240 +39,116 @@ def files(root: pathlib.Path) -> dict[str, bytes]:
     return found
 
 
-def clean_env() -> dict[str, str]:
-    """The environment without what would change how a scaffolded project behaves."""
-    foreign = ("SYNC_", "HUBSPOT_", "COMPOSE_", "ACME_", "DATABASE_URL", "VIRTUAL_ENV")
-    return {key: value for key, value in os.environ.items() if not key.startswith(foreign)}
-
-
 def run(*command: object, cwd: pathlib.Path = ROOT) -> subprocess.CompletedProcess:
+    # What would change how a scaffolded project behaves is left out.
+    foreign = ("SYNC_", "HUBSPOT_", "SFTP_", "VIRTUAL_ENV")
+    env = {key: value for key, value in os.environ.items() if not key.startswith(foreign)}
     return subprocess.run(
         [str(part) for part in command],
-        cwd=cwd, env=clean_env(), capture_output=True, text=True, timeout=600, check=False,
+        cwd=cwd, env=env, capture_output=True, text=True, timeout=600, check=False,
     )
 
 
-def scaffold(dest: pathlib.Path, name: str = NAME) -> subprocess.CompletedProcess:
-    return run(sys.executable, SCAFFOLD, dest, "--name", name)
-
-
-def kit_diff(project: pathlib.Path) -> subprocess.CompletedProcess:
-    return run(sys.executable, KIT_DIFF, project)
+def scaffold(
+    name: str, dest: pathlib.Path, skill: pathlib.Path = SKILL
+) -> subprocess.CompletedProcess:
+    return run(sys.executable, skill / "scripts" / "scaffold.py", name, dest)
 
 
 def output(done: subprocess.CompletedProcess) -> str:
     return f"exit {done.returncode}\n{done.stdout[-3000:]}{done.stderr[-3000:]}"
 
 
-@functools.cache
-def workspace() -> tempfile.TemporaryDirectory:
-    return tempfile.TemporaryDirectory()
-
-
-@functools.cache
-def project() -> pathlib.Path:
-    """One scaffolded project, shared by the cases that do not modify its sources."""
-    dest = pathlib.Path(workspace().name, "shared")
-    done = scaffold(dest)
+def made(tmp: str, name: str = NAME) -> pathlib.Path:
+    dest = pathlib.Path(tmp, "project")
+    done = scaffold(name, dest)
     assert done.returncode == 0, output(done)
-    version = (TEMPLATE / "kit" / "KIT_VERSION").read_text().strip()
-    assert done.stdout == f"created {dest} (kit {version})\n", output(done)
     return dest
 
 
-def case_scaffold_renames_everywhere_but_the_kit():
-    # A scaffold of its own: the shared one gains caches once its checks have run.
+def case_the_project_holds_the_template_and_nothing_of_the_old_kit():
     with tempfile.TemporaryDirectory() as tmp:
-        made = pathlib.Path(tmp, "project")
-        done = scaffold(made)
-        assert done.returncode == 0, output(done)
-        check_renamed_copy(made)
+        found = set(files(made(tmp)))
+    assert EXPECTED <= found, EXPECTED - found
+    old = [p for p in found if p.startswith(("kit/", "contracts/", "src/")) or p == "flows.yaml"]
+    assert not old, old
 
 
-def check_renamed_copy(made: pathlib.Path) -> None:
-    assert (made / "src" / "demo_sync" / "__init__.py").is_file()
-    left = [
-        path for path, content in files(made).items()
-        if not path.startswith("kit/") and (TOKEN.search(content) or TOKEN.search(path.encode()))
-    ]
+def case_the_name_replaces_the_placeholder():
+    with tempfile.TemporaryDirectory() as tmp:
+        project = files(made(tmp))
+    left = [path for path, content in project.items() if re.search(rb"client[-_]sync", content)]
     assert not left, left
-    for compose, name in (("compose.yaml", NAME), ("compose.dev.yaml", f"{NAME}-dev")):
-        lines = (made / "docker" / compose).read_text().splitlines()
-        assert f"name: {name}" in lines, (compose, name)
-    copied = files(made / "kit")
-    del copied["MANIFEST.json"]
-    assert copied == files(TEMPLATE / "kit")
-    skipped = [path.name for path in made.rglob("*") if path.name in CACHES | {".env"}]
-    assert not skipped, skipped
+    assert f'name = "{NAME}"'.encode() in project["pyproject.toml"]
+    assert f"name: {NAME}".encode() in project["docker/compose.yaml"]
 
 
-def case_manifest_lists_every_kit_file_with_its_hash():
-    made = project()
-    manifest = json.loads((made / "kit" / "MANIFEST.json").read_text())
-    expected = {
-        path: hashlib.sha256(content).hexdigest()
-        for path, content in files(TEMPLATE / "kit").items()
-    }
-    assert manifest["kit_version"] == "0.1.0", manifest["kit_version"]
-    assert manifest["files"] == expected
-    assert list(manifest["files"]) == sorted(expected)
-
-
-def case_kit_diff_names_what_changed_on_either_side():
+def case_a_bad_name_or_destination_writes_nothing():
     with tempfile.TemporaryDirectory() as tmp:
-        made = pathlib.Path(tmp, "project")
-        assert scaffold(made).returncode == 0
-        done = kit_diff(made)
+        dest = pathlib.Path(tmp, "project")
+        for name in ("a", "Demo", "demo_sync", "1demo", "demo--sync", "x" * 42, "httpx"):
+            done = scaffold(name, dest)
+            assert done.returncode == 2 and not dest.exists(), (name, output(done))
+        dest.mkdir()
+        (dest / "kept.txt").write_text("kept")
+        done = scaffold(NAME, dest)
+        assert done.returncode == 2 and list(files(dest)) == ["kept.txt"], output(done)
+
+
+def case_no_environment_file_is_copied():
+    # On a copy of the skill folder: the real template must never receive a secret file.
+    with tempfile.TemporaryDirectory() as tmp:
+        skill = pathlib.Path(tmp, "skill")
+        shutil.copytree(SKILL, skill, ignore=shutil.ignore_patterns(*CACHES))
+        for path in (".env", ".env.local", ".envrc", "docker/.env", "var/cursor.json"):
+            (skill / "template" / path).parent.mkdir(exist_ok=True)
+            (skill / "template" / path).write_text("SECRET=1")
+        dest = pathlib.Path(tmp, "project")
+        done = scaffold(NAME, dest, skill)
         assert done.returncode == 0, output(done)
-        with (made / "kit" / "errors.py").open("a") as handle:
-            handle.write("# local change\n")
-        (made / "kit" / "cli.py").unlink()
-        (made / "kit" / "local_only.py").write_text("")
-        # A manifest that records another hash stands for a template changed since the scaffold.
-        manifest_path = made / "kit" / "MANIFEST.json"
-        manifest = json.loads(manifest_path.read_text())
-        manifest["files"]["settings.py"] = "0" * 64
-        manifest_path.write_text(json.dumps(manifest))
-        before = files(made)
-        done = kit_diff(made)
-        assert done.returncode == 1, output(done)
-        sections = [block.splitlines()[1:] for block in done.stdout.strip().split("\n\n")]
-        assert sections == [
-            ["  errors.py", "  settings.py"],
-            ["  settings.py"],
-            ["  cli.py (template only)", "  local_only.py (project only)"],
-        ], output(done)
-        assert files(made) == before
-        manifest_path.write_text("{")
-        assert kit_diff(made).returncode == 2
-        manifest_path.unlink()
-        assert kit_diff(made).returncode == 2
+        copied = [p for p in files(dest) if pathlib.Path(p).name.startswith(".env")]
+        assert copied == [".env.example"], copied
+        assert not (dest / "var").exists()
 
 
-def case_refused_destination_or_name_writes_nothing():
-    with tempfile.TemporaryDirectory() as tmp:
-        base = pathlib.Path(tmp)
-        (base / "full").mkdir()
-        (base / "full" / "keep.txt").write_text("keep")
-        (base / "link").symlink_to(base / "full", target_is_directory=True)
-        (base / "dangling").symlink_to(base / "nowhere")
-        before = sorted(path.name for path in base.rglob("*"))
-        refused = [(base / dest, NAME) for dest in ("full", "link", "dangling", "full/keep.txt")]
-        bad_names = ("Demo", "a", "1abc", "demo_sync", "../demo", "demo\n", "a" * 42)
-        refused += [(base / "new", name) for name in bad_names]
-        refused.append((TEMPLATE / "inside-the-template", NAME))
-        for dest, name in refused:
-            done = scaffold(dest, name)
-            assert done.returncode == 2, (dest.name, name, output(done))
-        assert sorted(path.name for path in base.rglob("*")) == before
-        assert (base / "full" / "keep.txt").read_text() == "keep"
-        assert not (TEMPLATE / "inside-the-template").exists()
-        (base / "empty").mkdir()
-        assert scaffold(base / "empty").returncode == 0
+def case_the_template_stays_within_its_size_budget():
+    lines = {
+        path: content.count(b"\n")
+        for path, content in files(TEMPLATE).items()
+        if path.endswith(".py")
+    }
+    code = {path: count for path, count in lines.items() if not path.startswith("tests/")}
+    tests = {path: count for path, count in lines.items() if path.startswith("tests/")}
+    assert sum(code.values()) <= 1100, (sum(code.values()), code)
+    assert not {path: count for path, count in code.items() if count > 200}, code
+    assert sum(tests.values()) <= 350, (sum(tests.values()), tests)
 
 
-def case_names_that_break_a_project_are_refused():
-    broken = ("ab-", "a--b", "kit", "tests", "docker", "contracts", "mappings", "src", "a" * 42)
-    broken += ("async", "as", "json", "test", "httpx", "yaml")
-    with tempfile.TemporaryDirectory() as tmp:
-        base = pathlib.Path(tmp)
-        for name in broken:
-            done = scaffold(base / "new", name)
-            assert done.returncode == 2, (name, output(done))
-            assert len(done.stderr.splitlines()) == 1, (name, output(done))
-        assert list(base.iterdir()) == []
-        for name in ("two-parts", "ab", "a" * 41):
-            done = scaffold(base / name, name)
-            assert done.returncode == 0, (name, output(done))
-
-
-def case_imports_stay_sorted_whatever_the_name():
+def case_the_scaffolded_project_passes_its_checks():
     if not shutil.which("uv"):
-        print("NOTICE: uv is absent, the lint of renamed projects is skipped")
+        print("NOTICE: uv is absent, the scaffolded project is not checked")
         return
     with tempfile.TemporaryDirectory() as tmp:
-        # Names on both sides of `kit`, the longest one included: import lines grow with it.
-        for name in ("zz-last", "z" * 41):
-            made = pathlib.Path(tmp, name)
-            assert scaffold(made, name).returncode == 0
-            # The ruff of the shared project (same lock), the configuration of the one checked:
-            # the verdict of its own `uv run ruff check .`, without one environment per name.
-            done = run("uv", "run", "--project", project(), "ruff", "check", ".", cwd=made)
-            assert done.returncode == 0, (name, output(done))
-
-
-def case_template_files_stay_short():
-    too_long = []
-    for path, content in files(TEMPLATE).items():
-        # uv.lock is generated by uv; the limits are for hand-written files.
-        limit = 300 if path.startswith(("kit/", "src/")) else 500
-        lines = len(content.splitlines())
-        if path != "uv.lock" and lines > limit:
-            too_long.append((path, lines))
-    assert not too_long, too_long
-
-
-def case_scaffolded_project_passes_its_own_checks():
-    if not shutil.which("uv"):
-        print("NOTICE: uv is absent, the checks inside the scaffolded project are skipped")
-        return
-    # A scaffold of its own: any earlier `uv run` would re-lock a shared one and hide a stale lock.
-    with tempfile.TemporaryDirectory() as tmp:
-        made = pathlib.Path(tmp, "project")
-        assert scaffold(made).returncode == 0
-        # --locked first: the renamed uv.lock must still match the renamed pyproject.toml.
-        for command in (("uv", "sync", "--locked"), *(line.split() for line in JOBS.values())):
-            extra = ["-q"] if command[-1] == "pytest" else []
-            done = run(*command, *extra, cwd=made)
+        # A name sorting after every dependency: the renamed lock file must still be accepted.
+        project = made(tmp, "zz-sync")
+        for command in (
+            ("uv", "lock", "--check"),
+            ("uv", "run", "--locked", "pytest", "-q"),
+            ("uv", "run", "--locked", "ruff", "check", "."),
+        ):
+            done = run(*command, cwd=project)
             assert done.returncode == 0, (command, output(done))
-
-
-def case_compose_files_are_valid():
-    if not shutil.which("docker") or run("docker", "compose", "version").returncode != 0:
-        print("NOTICE: Docker Compose is absent, the compose files are not checked")
-        return
-    # The scheduler reads `.env` at run time; a fresh project has none, so it is not resolved.
-    done = run(
-        "docker", "compose", "--env-file", ".env.example",
-        "-f", "docker/compose.yaml", "-f", "docker/compose.dev.yaml",
-        "config", "--quiet", "--no-env-resolution",
-        cwd=project(),
-    )
-    assert done.returncode == 0, output(done)
-
-
-def case_gitlab_ci_has_the_jobs_and_the_dockerfile_python():
-    made = project()
-    text = (made / ".gitlab-ci.yml").read_text()
-    dockerfile = (made / "docker" / "Dockerfile").read_text()
-    python_images = set(re.findall(r"^FROM (python:\S+)", dockerfile, re.MULTILINE))
-    assert set(re.findall(r"image: (python:\S+)", text)) == python_images and len(python_images) == 1
-    if not shutil.which("uv"):
-        print("NOTICE: uv is absent, .gitlab-ci.yml is not parsed as YAML")
-        return
-    parse = "import json, yaml; print(json.dumps(yaml.safe_load(open('.gitlab-ci.yml'))))"
-    done = run("uv", "run", "python", "-c", parse, cwd=made)
-    assert done.returncode == 0, output(done)
-    pipeline = json.loads(done.stdout)
-    for job, command in JOBS.items():
-        assert pipeline[job]["script"] == [command], (job, pipeline.get(job))
-        assert pipeline[job]["extends"] == ".python", job
-    assert pipeline[".python"]["image"] in python_images
-    assert {"template": "Jobs/Secret-Detection.gitlab-ci.yml"} in pipeline["include"]
 
 
 def main() -> int:
     cases = [value for name, value in sorted(globals().items()) if name.startswith("case_")]
     failed = 0
-    try:
-        for case in cases:
-            try:
-                case()
-            except Exception as err:  # noqa: BLE001 - every failure is reported, none is swallowed
-                failed += 1
-                print(f"FAIL: {case.__name__}: {type(err).__name__}: {str(err)[:3000]}")
-    finally:
-        workspace().cleanup()
+    for case in cases:
+        try:
+            case()
+        except Exception as err:  # noqa: BLE001 - every failure is reported, none is swallowed
+            failed += 1
+            print(f"FAIL: {case.__name__}: {type(err).__name__}: {str(err)[:3000]}")
     if failed:
         print(f"{failed} of {len(cases)} cases failed")
         return 1

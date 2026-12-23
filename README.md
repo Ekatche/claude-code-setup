@@ -48,8 +48,8 @@ et **Antigravity / agy** (`~/.gemini/`).
   HTML brut d'une carte sort en texte dans le PDF, la page porte une CSP et
   Chrome garde son sandbox. Demande le paquet `markdown`.
 - `claude/skill-sources/sync-new-project/` : le gabarit d'un projet de synchro HubSpot ↔ ERP
-  (contrats, kit Python, projet exemple, stack Docker), que `scripts/scaffold.py <dest> --name <nom>`
-  copie et renomme, et `scripts/kit_diff.py <projet>` compare son kit au gabarit. Testé par
+  (un flux par fichier Python, un mapping par fichier JSON, une petite bibliothèque, un conteneur),
+  que `scripts/scaffold.py <nom> <dest>` copie et renomme. Testé, budget de taille compris, par
   `tests/test-sync-template.py`.
 - `docs/micro/` : les plans micro-dev des changements apportés **à ce repo**.
   Ils décrivent ce qui est amélioré ici et pourquoi. Un plan versionné ici ne

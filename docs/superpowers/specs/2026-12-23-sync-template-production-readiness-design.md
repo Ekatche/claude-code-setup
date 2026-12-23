@@ -1,5 +1,7 @@
 # Sync project template — production readiness (lot 1b) design
 
+> Superseded on 2026-12-23 by the simple design: `docs/superpowers/specs/2026-12-23-sync-template-simple-design.md`.
+
 Date: 2026-12-23. Status: approved by the owner on 2026-12-23, with the four decisions at the end.
 Base design: `docs/superpowers/specs/2026-12-23-sync-project-template-design.md`.
 Lot 1 plan and its amendments: `docs/superpowers/plans/2026-12-23-sync-template-lot1-kit-and-skeleton.md`.

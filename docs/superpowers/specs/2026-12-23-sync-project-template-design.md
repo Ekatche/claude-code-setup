@@ -1,5 +1,7 @@
 # Reusable project template for HubSpot ↔ ERP synchronizations — design
 
+> Superseded on 2026-12-23 by the simple design: `docs/superpowers/specs/2026-12-23-sync-template-simple-design.md`.
+
 Date: 2026-12-23. Status: approved by the owner (2026-12-23).
 
 ## 1. Intent and why
