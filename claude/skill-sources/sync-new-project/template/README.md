@@ -34,7 +34,18 @@ Ports are published on `127.0.0.1` only. When one is taken, set `DEV_DB_PORT` (5
 rebuild it after changing them. With `FILE_TRANSPORT=sftp`, mount your `known_hosts` file into
 the scheduler and point `SFTP_KNOWN_HOSTS_PATH` to it.
 
-`make down` stops the stack and keeps its volumes.
+With `FILE_TRANSPORT=local` and the default `FILE_ROOT`, the files are in a volume of the
+scheduler. Create the three folders once, then drop the files to read into `incoming/`:
+
+```
+docker compose --env-file .env -f docker/compose.yaml \
+  exec scheduler mkdir -p var/files/incoming var/files/processed var/files/failed
+docker compose --env-file .env -f docker/compose.yaml \
+  cp companies_today.csv scheduler:/app/var/files/incoming/
+```
+
+`make down` stops both stacks and keeps their volumes. They are two Compose projects,
+`client-sync` and `client-sync-dev`, so they never share data.
 
 ## Make targets
 

@@ -1,5 +1,7 @@
 # Local simulators, added to compose.yaml. Nothing here reaches a real service: the scheduler
 # is on an internal network only, so it has no route out of the host.
+# A project of its own: it never shares a container or a volume with the deployed stack.
+name: client-sync-dev
 
 services:
   db:

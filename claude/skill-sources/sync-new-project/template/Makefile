@@ -30,5 +30,7 @@ up:
 dev:
 	$(COMPOSE_DEV) up -d --build --wait
 
+# The deployed stack and the dev one are two Compose projects.
 down:
 	$(COMPOSE_DEV) down
+	$(COMPOSE) down

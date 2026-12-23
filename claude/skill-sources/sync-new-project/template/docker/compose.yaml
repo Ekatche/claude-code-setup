@@ -26,6 +26,9 @@ services:
       dockerfile: docker/Dockerfile
     restart: unless-stopped
     env_file: ../.env
+    volumes:
+      # The inbox and the archives of FILE_TRANSPORT=local, which replays read back.
+      - files:/app/var
     depends_on:
       db:
         condition: service_healthy
@@ -43,3 +46,4 @@ services:
 
 volumes:
   db-data:
+  files:

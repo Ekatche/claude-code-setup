@@ -98,3 +98,17 @@ def test_dev_scheduler_is_a_dry_run_that_cannot_leave_the_host() -> None:
     assert scheduler["environment"]["SYNC_WRITE_MODE"] == "dry_run"
     assert scheduler["networks"]
     assert [name for name in scheduler["networks"] if not networks[name].get("internal")] == []
+
+
+def test_the_dev_stack_is_a_project_of_its_own() -> None:
+    base, dev = _load(BASE_FILE).get("name"), _load(DEV_FILE).get("name")
+
+    assert base and dev and base != dev
+
+
+def test_local_files_of_the_scheduler_outlive_its_container() -> None:
+    volumes = _services(BASE_FILE)["scheduler"].get("volumes", [])
+    mounted = [volume.split(":")[0] for volume in volumes if volume.split(":")[1] == "/app/var"]
+
+    assert mounted
+    assert set(mounted) <= set(_load(BASE_FILE)["volumes"])
