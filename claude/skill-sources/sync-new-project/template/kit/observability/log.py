@@ -48,6 +48,8 @@ def _redact_entry(key: object, value: object) -> object:
 
 
 def _redact_value(value: object) -> object:
+    if isinstance(value, tuple) and hasattr(value, "_asdict"):  # named tuple: keep field names
+        value = value._asdict()
     if isinstance(value, Mapping):
         return {str(key): _redact_entry(key, item) for key, item in value.items()}
     if isinstance(value, list | tuple):
@@ -76,10 +78,30 @@ def _describe_exception(record: logging.LogRecord) -> dict[str, object]:
     return {"error_type": error_type.__name__, "stack": stack}
 
 
+def _format_failure(record: logging.LogRecord, error: Exception) -> str:
+    """Report a record that could not be rendered, using nothing that could leak or raise."""
+    event = record.msg if isinstance(record.msg, str) else f"<{type(record.msg).__name__}>"
+    return json.dumps(
+        {
+            "event": event,
+            "level": record.levelname,
+            "logger": record.name,
+            "format_error": type(error).__name__,
+        }
+    )
+
+
 class _JsonFormatter(logging.Formatter):
     """Render a record as a JSON object holding the event and its redacted fields."""
 
     def format(self, record: logging.LogRecord) -> str:
+        try:
+            return self._render(record)
+        except Exception as error:  # noqa: BLE001 (reported in the line itself)
+            # Letting it reach `handleError` would print the logged exception, message included.
+            return _format_failure(record, error)
+
+    def _render(self, record: logging.LogRecord) -> str:
         base: dict[str, object] = {
             "event": record.getMessage(),
             "level": record.levelname,

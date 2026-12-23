@@ -3,6 +3,7 @@ import logging
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
 from uuid import UUID
 
 import pytest
@@ -139,3 +140,30 @@ def test_non_string_nested_keys_are_written_as_strings(
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 1
     assert json.loads(lines[0])["ctx"] == {"00000000-0000-0000-0000-000000000001": "v"}
+
+
+def test_formatter_failure_reports_its_type_without_leaking_the_exception(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    loop: list[object] = []
+    loop.append(loop)
+    try:
+        raise ValueError("secret-value-123")
+    except ValueError:
+        get_logger("broken").exception("run_failed", extra={"fields": {"loop": loop}})
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "event": "run_failed",
+        "level": "ERROR",
+        "logger": "broken",
+        "format_error": "RecursionError",
+    }
+    assert "secret-value-123" not in captured.out + captured.err
+
+
+class _Credentials(NamedTuple):
+    token: str
+
+
+def test_named_tuple_fields_are_redacted_by_name() -> None:
+    assert redact({"c": _Credentials("tok-in-clear")}) == {"c": {"token": "***"}}
