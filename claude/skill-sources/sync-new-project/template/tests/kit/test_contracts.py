@@ -76,7 +76,18 @@ def test_default_is_required_when_on_unmapped_is_default(project_copy: Path) -> 
 
 
 @pytest.mark.parametrize(
-    "content", ["", "- a\n- b\n", "just text\n", "a: [unclosed\n", "a: !!bool x\n"]
+    "content",
+    [
+        "",
+        "- a\n- b\n",
+        "just text\n",
+        "a: [unclosed\n",
+        "a: !!bool x\n",
+        'a: !!int ""\n',
+        'a: !!float ""\n',
+        "a: " + "[" * 3000 + "\n",
+    ],
+    ids=["empty", "list", "scalar", "syntax", "bool", "int", "float", "deep"],
 )
 @pytest.mark.parametrize("name", ["flows.yaml", f"mappings/{FIRST}.yaml"])
 def test_empty_file_and_non_mapping_yaml_are_reported(
@@ -204,3 +215,67 @@ def test_schedule_without_cron_is_valid_only_for_a_chained_flow(project_copy: Pa
 
     edit_yaml(flows, lambda f: f["flows"][1].pop("after"))
     assert any("cron" in p for p in validate_project(project_copy))
+
+
+@pytest.mark.parametrize(
+    "name, anchor, repeated",
+    [
+        ("flows.yaml", "version: 1\n", "version: 1\n"),
+        ("flows.yaml", "    direction: erp_to_hubspot\n", "    direction: hubspot_to_erp\n"),
+        (f"mappings/{FIRST}.yaml", "version: 1\n", "fields: []\n"),
+        (f"mappings/{FIRST}.yaml", "    owner: erp\n", "    owner: hubspot\n"),
+    ],
+    ids=["flows-top", "flows-nested", "mapping-top", "mapping-field"],
+)
+def test_repeated_yaml_key_is_reported(
+    project_copy: Path, name: str, anchor: str, repeated: str
+) -> None:
+    path = project_copy / name
+    text = path.read_text(encoding="utf-8")
+    assert anchor in text
+    path.write_text(text.replace(anchor, anchor + repeated, 1), encoding="utf-8")
+    problems = validate_project(project_copy)
+    assert len(problems) == 1
+    assert problems[0].startswith(f"{name}: invalid YAML at line ")
+    assert "repeated key" in problems[0]
+
+
+def test_merge_keys_may_be_overridden(project_copy: Path) -> None:
+    path = project_copy / f"mappings/{FIRST}.yaml"
+    text = path.read_text(encoding="utf-8")
+    head = text[: text.index("fields:")]
+    fields = (
+        "fields:\n"
+        "  - &base {hubspot: name, erp: company_name, owner: erp}\n"
+        "  - &second {<<: *base, hubspot: city, erp: city}\n"
+        "  - {<<: *second, hubspot: zip, erp: zip_code}\n"
+    )
+    path.write_text(head + fields, encoding="utf-8")
+    assert validate_project(project_copy) == []
+
+
+@pytest.mark.parametrize(
+    "side, rule",
+    [
+        ("hubspot", {"hubspot": "name", "erp": "other_name", "owner": "erp"}),
+        ("erp", {"hubspot": "other_name", "erp": "company_name", "owner": "erp"}),
+    ],
+)
+def test_field_used_by_two_rules_is_reported(
+    project_copy: Path, side: str, rule: dict[str, str]
+) -> None:
+    path = project_copy / f"mappings/{FIRST}.yaml"
+    edit_yaml(path, lambda m: m["fields"].append(rule))
+    problems = validate_project(project_copy)
+    assert problems == [
+        f"mappings/{FIRST}.yaml: fields: {side} field '{rule[side]}' is used by several rules"
+    ]
+
+
+def test_conflicting_duplicate_pair_is_reported(project_copy: Path) -> None:
+    path = project_copy / f"mappings/{FIRST}.yaml"
+    rule = {"hubspot": "name", "erp": "company_name", "owner": "hubspot"}
+    edit_yaml(path, lambda m: m["fields"].insert(0, rule))
+    problems = validate_project(project_copy)
+    assert any("hubspot field 'name'" in p for p in problems)
+    assert any("erp field 'company_name'" in p for p in problems)

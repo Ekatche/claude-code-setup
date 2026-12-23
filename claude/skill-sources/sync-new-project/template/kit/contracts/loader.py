@@ -1,9 +1,11 @@
 """Read the contract files and validate a project."""
 
+from collections import Counter
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, ValidationError
+from yaml.constructor import ConstructorError
 
 from kit.contracts.crossflow import LoadedFlow, check_flow_graph, check_shared_objects
 from kit.contracts.models import Flow, FlowsFile, MappingFile
@@ -14,6 +16,23 @@ KNOWN_TRANSFORMS: frozenset[str] = frozenset(
     {"trim", "upper", "lower", "collapse_spaces", "to_number", "to_iso_date"}
 )
 FILE_TRANSPORTS = frozenset({"sftp", "local"})
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """Safe loader that refuses a key written twice in one mapping."""
+
+    # Checked at composition: construction rewrites the nodes to apply `<<` merges.
+    # The ignores cover a wrong stub: PyYAML passes the anchor name, not a dict.
+    def compose_mapping_node(self, anchor: str | None) -> yaml.MappingNode:  # type: ignore[override]
+        node = super().compose_mapping_node(anchor)  # type: ignore[arg-type]
+        seen: set[tuple[str, str]] = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode):
+                continue
+            if (key.tag, key.value) in seen:
+                raise ConstructorError(None, None, "found a repeated key", key.start_mark)
+            seen.add((key.tag, key.value))
+        return node
 
 
 def load_flows(path: Path) -> FlowsFile:
@@ -75,15 +94,23 @@ def validate_project(root: Path) -> list[str]:
 def _load[ModelT: BaseModel](path: Path, model: type[ModelT], name: str) -> ModelT:
     """Parse one YAML file into a model, naming it `name` in the problems."""
     try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=_UniqueKeyLoader)
     except yaml.MarkedYAMLError as error:
         # str(error) quotes the offending line: keep only the position.
         line = f" at line {error.problem_mark.line + 1}" if error.problem_mark else ""
         raise ContractError([f"{name}: invalid YAML{line}: {error.problem}"]) from error
     except OSError as error:
         raise ContractError([f"{name}: cannot be read: {error.strerror}"]) from error
-    # safe_load also leaks ValueError, KeyError and AttributeError on bad explicit tags.
-    except (yaml.YAMLError, ValueError, KeyError, AttributeError) as error:
+    # PyYAML also leaks built-in errors on bad explicit tags and on very deep nesting.
+    except (
+        yaml.YAMLError,
+        ValueError,
+        KeyError,
+        AttributeError,
+        IndexError,
+        TypeError,
+        RecursionError,
+    ) as error:
         raise ContractError([f"{name}: invalid content: {type(error).__name__}"]) from error
     if not isinstance(document, dict):
         raise ContractError([f"{name}: the document must be a mapping"])
@@ -111,6 +138,7 @@ def _check_mapping(flow: Flow, mapping: MappingFile) -> list[str]:
             for transform in rule.transforms
             if transform not in KNOWN_TRANSFORMS
         )
+    problems.extend(_check_repeated_fields(flow.mapping, mapping))
     source_side = "erp" if flow.direction == "erp_to_hubspot" else "hubspot"
     writes_source = mapping.write_back and getattr(mapping.write_back, source_side)
     read_only = flow.source.transport in FILE_TRANSPORTS and flow.write_back_target is None
@@ -120,3 +148,17 @@ def _check_mapping(flow: Flow, mapping: MappingFile) -> list[str]:
             "is read-only, set write_back_target in flows.yaml"
         )
     return problems
+
+
+def _check_repeated_fields(name: str, mapping: MappingFile) -> list[str]:
+    """Check that each field, on either side, belongs to one rule only."""
+    sides = {
+        "hubspot": Counter(rule.hubspot for rule in mapping.fields),
+        "erp": Counter(rule.erp for rule in mapping.fields),
+    }
+    return [
+        f"{name}: fields: {side} field '{field}' is used by several rules"
+        for side, counts in sides.items()
+        for field, count in counts.items()
+        if count > 1
+    ]
