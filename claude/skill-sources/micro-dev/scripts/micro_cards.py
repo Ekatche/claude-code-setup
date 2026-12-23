@@ -84,15 +84,18 @@ def touched_files(lines: list[str]) -> tuple[str, ...]:
             inside = True
         elif inside and ("**Files NOT touched**" in line or line.startswith("## ")):
             break
-        spans = BACKTICKED.findall(line) if inside else []
-        paths.update(dict.fromkeys(
-            span for span in spans if not re.search(r"\s", span) and ("/" in span or EXTENSION.search(span))))
+        if not inside:
+            continue
+        for span in BACKTICKED.findall(line):
+            if not any(map(str.isspace, span)) and ("/" in span or EXTENSION.search(span)):
+                paths[span] = None
     return tuple(paths)
 
 
 def listed_files(value: str) -> tuple[str, ...]:
-    """Paths of a card's `files` value: backticked, or separated by commas."""
-    return tuple(BACKTICKED.findall(value) or filter(None, map(str.strip, value.split(","))))
+    """Paths of a card's `files` value: separated by commas, with or without backticks."""
+    names = (part.strip("` ") for part in value.split(","))
+    return tuple(name for name in names if name)
 
 
 def parse_plan(path: pathlib.Path) -> Card:

@@ -21,6 +21,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 
 from micro_cards import Card, load_cards, parse_digest, parse_plan, read_lines
 
@@ -112,7 +113,8 @@ def branch_tree(branch: str, folder: str) -> dict[str, str] | None:
 def disk_blobs(folder: pathlib.Path, prefix: str) -> dict[str, str | None]:
     """Blob id of each file of a month, by path from the repository root.
 
-    None: git ignores the file, it does not block. Empty: git could not hash the month, it blocks.
+    None: git ignores the file, it does not block. Empty: it blocks, because it is a
+    link or another non-regular file, or because git could not hash the month.
     A plan or a log never counts as ignored, because nothing else keeps a copy of it.
     """
     status = git("status", "--porcelain", "-z", "-uall", "--no-renames", "--ignored", "--", str(folder)) or ""
@@ -121,10 +123,12 @@ def disk_blobs(folder: pathlib.Path, prefix: str) -> dict[str, str | None]:
     records = {prefix + path.as_posix() for path in files if path.name == "PLAN.md" or DAILY_LOG.fullmatch(path.name)}
     keys = [prefix + path.as_posix() for path in files]
     needed = [key for key in keys if key in records or key not in ignored]
+    regular = {prefix + path.as_posix() for path in files if path.is_file() and not path.is_symlink()}
+    hashable = [key for key in needed if key in regular]  # one link would fail the call for the whole month
     top = "../" * prefix.count("/") or "."  # the keys start at the repository root
-    ids = (git("-C", top, "hash-object", "--stdin-paths", stdin="".join(f"{key}\n" for key in needed)) or "").split()
-    hashed = dict(zip(needed, ids)) if len(ids) == len(needed) else dict.fromkeys(needed, "")
-    return dict.fromkeys(keys) | hashed
+    ids = (git("-C", top, "hash-object", "--stdin-paths", stdin="".join(f"{key}\n" for key in hashable)) or "").split()
+    hashed = dict(zip(hashable, ids)) if len(ids) == len(hashable) else {}
+    return dict.fromkeys(keys) | dict.fromkeys(needed, "") | hashed
 
 
 def blockers(item: pathlib.Path, tree: dict[str, str], blobs: dict[str, str | None]) -> list[str]:
@@ -179,6 +183,19 @@ def build_digest(month: str, cards: list[Card], fast_lines: list[str], prefix: s
     return "\n\n".join(blocks) + "\n"
 
 
+def write_digest(digest: pathlib.Path, text: str) -> None:
+    """Replace `digest` in one step. A new file with a random name: no link planted in the repository is followed."""
+    handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=digest.parent, delete=False)
+    draft = pathlib.Path(handle.name)
+    try:
+        with handle:
+            handle.write(text)
+        draft.chmod(0o644)  # a temporary file is private to its owner, a digest is a normal file
+        os.replace(draft, digest)
+    finally:
+        draft.unlink(missing_ok=True)  # still there only when a step above failed
+
+
 def write_month(folder: pathlib.Path, items: list[pathlib.Path], prefix: str) -> None:
     """Merge `items` into the month's digest, then delete them."""
     digest = folder.with_name(f"{folder.name}.md")
@@ -187,10 +204,7 @@ def write_month(folder: pathlib.Path, items: list[pathlib.Path], prefix: str) ->
     logs = [item for item in items if not item.is_dir()]
     cards = {card.slug: card for card in known} | {plan.name: parse_plan(plan / "PLAN.md") for plan in plans}
     fast_lines += [line for log in logs for line in log_lines(log)]
-    text = build_digest(folder.name, list(cards.values()), list(dict.fromkeys(fast_lines)), prefix)
-    draft = digest.with_name(f".{digest.name}.tmp")
-    draft.write_text(text, encoding="utf-8")
-    os.replace(draft, digest)
+    write_digest(digest, build_digest(folder.name, list(cards.values()), list(dict.fromkeys(fast_lines)), prefix))
     for plan in plans:
         shutil.rmtree(plan)
     for log in logs:

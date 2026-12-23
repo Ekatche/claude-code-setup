@@ -169,6 +169,13 @@ def case_recall_reads_three_stores_and_plans_without_card():
         path.write_text(path.read_text(encoding="utf-8").replace("`", ""), encoding="utf-8")
         out = run(app, "recall", "bare/two.py").stdout
         assert "  files: `bare/one.py`, `bare/two.py`" in out and "  changed: a change" in out
+        path.write_text(path.read_text(encoding="utf-8").replace("bare/one.py,", "`bare/one.py`, ,"), encoding="utf-8")
+        for name in ("bare/one.py", "bare/two.py"):                   # backticks on one name only
+            assert "  files: `bare/one.py`, `bare/two.py`\n" in run(app, "recall", name).stdout
+        card = (("mix/a.py", "mix/b.py"), "a change", "a reason", "nothing")
+        mixed = digest(app, month(-4), [("20260601-mixed", card)])
+        mixed.write_text(mixed.read_text(encoding="utf-8").replace("`mix/b.py`", "mix/b.py"), encoding="utf-8")
+        assert "  files: `mix/a.py`, `mix/b.py`\n" in run(app, "recall", "mix/b.py").stdout
         folder_without_docs_micro = app.parent
         assert run(folder_without_docs_micro, "recall", "x").returncode == 2
 
@@ -176,16 +183,22 @@ def case_recall_reads_three_stores_and_plans_without_card():
 def case_compact_writes_the_digest_and_is_repeatable():
     old = month(-3)
     A, B, C, U, LATE = "20260905-a", "20260906-b", "20260907-c", "20260908-untracked", "20260909-late"
-    with world() as app:
+    with world() as app, tempfile.TemporaryDirectory() as elsewhere:
         repo, archive = app.parent, app / "docs" / "micro" / "archive"
         (app / ".gitignore").write_text(".DS_Store\n", encoding="utf-8")
         plan(app, f"archive/{old}", A, card=(("api/format.py",), "rounds half-up", "gaps of 0.01", "Decimal only"))
         plan(app, f"archive/{old}", B, task="Fix b", scope="- **Files touched**: `src/b.py`")
-        folder = plan(app, f"archive/{old}", C, card=(("c.py",), "c changed", "c why", "c watch")).parent
+        folder = plan(app, f"archive/{old}", C, card=(("c.py", "c2.py"), "c changed", "c why", "c watch")).parent
+        mixed = (folder / "PLAN.md").read_text(encoding="utf-8").replace("`c2.py`", "c2.py")
+        (folder / "PLAN.md").write_text(mixed, encoding="utf-8")
         (folder / "stale.py").write_text("stale\n", encoding="utf-8")
         (folder / ".DS_Store").write_text("x", encoding="utf-8")
         log = archive / old / f"DAILY_LOG-{old}-12.md"
         log.write_text(f"# {old}-12\n\n- [x] 09:42 fix-typo — Fix the install command\n", encoding="utf-8")
+        # A hostile repository plants a link where a draft with a fixed name would be written.
+        outside = pathlib.Path(elsewhere) / "outside.txt"
+        outside.write_text("untouched\n", encoding="utf-8")
+        (archive / f".{old}.md.tmp").symlink_to(outside)
         commit_all(app)
         plan(app, f"archive/{old}", U)
 
@@ -196,9 +209,11 @@ def case_compact_writes_the_digest_and_is_repeatable():
         assert f"compact {old}/{C}, deletes ignored .DS_Store\n" in out and out.count("deletes ignored") == 1
         out = run(app, "compact", "--apply").stdout
         assert f"wrote docs/micro/archive/{old}.md\n" in out
+        assert outside.read_text(encoding="utf-8") == "untouched\n" and not (archive / f"{old}.md").is_symlink()
+        assert {path.name for path in archive.iterdir()} == {old, f"{old}.md", f".{old}.md.tmp"}
         d = (archive / f"{old}.md").read_text(encoding="utf-8")
         assert outcome((("api/format.py",), "rounds half-up", "gaps of 0.01", "Decimal only")) in d
-        assert outcome((("c.py",), "c changed", "c why", "c watch")) in d
+        assert outcome((("c.py", "c2.py"), "c changed", "c why", "c watch")) in d
         assert "- task: Fix b" in d and "- files: `src/b.py`" in d
         assert d.count("## Fast path") == 1
         assert f"- {old}-12 [x] 09:42 fix-typo — Fix the install command\n" in d and f"# {old}-12" not in d
@@ -288,6 +303,15 @@ def case_compact_keeps_what_the_default_branch_does_not_hold():
         git("update-ref", "refs/remotes/origin/main", "refs/heads/main", cwd=app)
         git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=app)
         assert f"{U}: not in the default branch" in run(app, "compact", "--apply").stdout and path.exists()
+    # Git cannot hash a broken link or a link to a folder: each one blocks its own plan, not the month.
+    with world() as app:
+        broken, linked, *_ = [plan(app, f"archive/{old}", slug, card=card).parent for slug in (U, W, N, S)]
+        commit_all(app)
+        (broken / "gone.txt").symlink_to("missing")
+        (linked / "folder").symlink_to(app)
+        out = run(app, "compact").stdout
+        assert all(f"{slug}: not in the default branch" in out for slug in (U, W))
+        assert all(f"compact {old}/{slug}\n" in out for slug in (N, S)) and out.endswith("ready: 2\n")
     with world() as app:
         for slug in (U, W):
             plan(app, f"archive/{old}", slug, card=card)
