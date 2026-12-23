@@ -1,0 +1,177 @@
+"""State store port and its value objects. No I/O."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal, Protocol
+
+RunStatus = Literal["success", "partial", "failed"]
+DeadLetterStatus = Literal["pending", "replayed", "expired"]
+
+
+def require_utc(value: datetime) -> datetime:
+    """Convert an aware datetime to UTC.
+
+    Args:
+        value: Datetime that carries its timezone.
+
+    Returns:
+        The same instant in UTC.
+
+    Raises:
+        ValueError: The datetime is naive, so the instant is unknown.
+    """
+    if value.utcoffset() is None:
+        raise ValueError("datetime without timezone")
+    return value.astimezone(UTC)
+
+
+@dataclass(frozen=True)
+class DeadLetter:
+    """A record that could not be processed. It never holds record content.
+
+    Attributes:
+        id: Identifier given by the store.
+        flow_id: Flow that rejected the record.
+        key: Reconciliation key, `None` when the record has none.
+        reason: Stable code of the rejection.
+        source_ref: Opaque pointer built by the source adapter, used to read the record again.
+        status: `pending` until the record is replayed or can no longer be.
+        created_at: When the record was first rejected.
+        closed_at: When the dead letter left `pending`.
+    """
+
+    id: int
+    flow_id: str
+    key: str | None
+    reason: str
+    source_ref: str
+    status: DeadLetterStatus
+    created_at: datetime
+    closed_at: datetime | None
+
+    def __post_init__(self) -> None:
+        """Keep both datetimes in UTC."""
+        object.__setattr__(self, "created_at", require_utc(self.created_at))
+        if self.closed_at is not None:
+            object.__setattr__(self, "closed_at", require_utc(self.closed_at))
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    """Outcome of one flow run.
+
+    Attributes:
+        flow_id: Flow that ran.
+        started_at: Start of the run.
+        finished_at: End of the run.
+        status: Overall outcome.
+        read: Records read from the source.
+        written: Records written to the target.
+        skipped_unchanged: Records left alone because nothing changed.
+        rejected: Records sent to the dead letters.
+        dry_run: Whether the run was forbidden to write.
+    """
+
+    flow_id: str
+    started_at: datetime
+    finished_at: datetime
+    status: RunStatus
+    read: int
+    written: int
+    skipped_unchanged: int
+    rejected: int
+    dry_run: bool
+
+    def __post_init__(self) -> None:
+        """Keep both datetimes in UTC."""
+        object.__setattr__(self, "started_at", require_utc(self.started_at))
+        object.__setattr__(self, "finished_at", require_utc(self.finished_at))
+
+
+class StateStore(Protocol):
+    """What the kit remembers between runs, shared by every process of a project.
+
+    Every datetime passed in must be timezone-aware; every datetime returned is in UTC.
+    """
+
+    def get_cursor(self, flow_id: str) -> datetime | None:
+        """Return the cursor of a flow, `None` before the first `set_cursor`."""
+        ...
+
+    def set_cursor(self, flow_id: str, value: datetime) -> None:
+        """Move the cursor of a flow.
+
+        Raises:
+            ValueError: `value` is naive.
+        """
+        ...
+
+    def acquire_lock(self, flow_id: str, ttl_seconds: int) -> str | None:
+        """Lease the lock of a flow.
+
+        Args:
+            flow_id: Flow to lock.
+            ttl_seconds: Life of the lease, so a crashed run does not block forever.
+
+        Returns:
+            The token of the lease, or `None` when the lock is held.
+        """
+        ...
+
+    def release_lock(self, flow_id: str, token: str) -> None:
+        """Free the lease that holds this token; a stale token frees nothing."""
+        ...
+
+    def last_hash(self, scope: str, key: str) -> str | None:
+        """Return the hash last saved for a key in a scope, `None` if there is none."""
+        ...
+
+    def save_hashes(self, scope: str, hashes: Mapping[str, str]) -> None:
+        """Save the hash of each key, replacing the previous one. The caller chooses the scope."""
+        ...
+
+    def add_dead_letter(self, flow_id: str, key: str | None, reason: str, source_ref: str) -> int:
+        """Record a rejected record.
+
+        Returns:
+            The id of the new dead letter, or of the pending one that already has this
+            `flow_id` and `source_ref`, which is left unchanged.
+        """
+        ...
+
+    def list_dead_letters(self, flow_id: str, *, pending_only: bool = True) -> list[DeadLetter]:
+        """Return the dead letters of a flow, oldest first."""
+        ...
+
+    def mark_replayed(self, dead_letter_id: int) -> None:
+        """Close a pending dead letter whose record was processed.
+
+        Raises:
+            LookupError: No pending dead letter has this id.
+        """
+        ...
+
+    def mark_expired(self, dead_letter_id: int) -> None:
+        """Close a pending dead letter whose source is gone.
+
+        Raises:
+            LookupError: No pending dead letter has this id.
+        """
+        ...
+
+    def record_run(self, summary: RunSummary) -> None:
+        """Append a run to the journal."""
+        ...
+
+    def last_run(self, flow_id: str) -> RunSummary | None:
+        """Return the most recently recorded run of a flow, `None` if it never ran."""
+        ...
+
+    def seen_file(self, digest: str) -> bool:
+        """Tell whether a file with this digest was already remembered."""
+        ...
+
+    def remember_file(self, digest: str, name: str) -> None:
+        """Remember a processed file; the first name of a digest is kept."""
+        ...
