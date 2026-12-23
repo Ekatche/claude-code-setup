@@ -50,7 +50,7 @@ def tree(folder) -> dict[str, bytes]:
 def load_module():
     spec = importlib.util.spec_from_file_location("micro", SCRIPT)
     module = importlib.util.module_from_spec(spec)
-    sys.modules["micro"] = module  # dataclasses look their module up by name
+    sys.path.insert(0, str(SCRIPT.parent))  # micro.py imports its sibling micro_cards.py
     sys.dont_write_bytecode = True
     spec.loader.exec_module(module)
     return module

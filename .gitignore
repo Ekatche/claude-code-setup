@@ -14,6 +14,9 @@ gemini/config/projects/
 # OS
 .DS_Store
 
+# Python bytecode, written beside the scripts
+__pycache__/
+
 # Local environment and caches of the sync project template
 claude/skill-sources/sync-new-project/template/.venv/
 claude/skill-sources/sync-new-project/template/.mypy_cache/
