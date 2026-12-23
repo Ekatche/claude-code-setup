@@ -48,6 +48,18 @@ def apply_mapping(mapping: MappingFile, row: SourceRow, direction: Direction) ->
     source: System = "erp" if direction == "erp_to_hubspot" else "hubspot"
     target: System = "hubspot" if source == "erp" else "erp"
     key = _read_key(mapping, row, source, target)
+    try:
+        values, if_empty = _map_fields(mapping, row, source, target)
+    except RowRejected as error:
+        raise RowRejected(error.reason, error.detail, key) from None
+    values[_field_name(mapping.key, target)] = key
+    return MappedRecord(key=key, values=values, if_empty=if_empty)
+
+
+def _map_fields(
+    mapping: MappingFile, row: SourceRow, source: System, target: System
+) -> tuple[TargetValues, frozenset[str]]:
+    """Apply the field rules the source owns; return the values and the `if_empty` fields."""
     values: TargetValues = {}
     if_empty: set[str] = set()
     for rule in mapping.fields:
@@ -71,8 +83,7 @@ def apply_mapping(mapping: MappingFile, row: SourceRow, direction: Direction) ->
                 continue
         if rule.write == "if_empty":
             if_empty.add(field)
-    values[_field_name(mapping.key, target)] = key
-    return MappedRecord(key=key, values=values, if_empty=frozenset(if_empty))
+    return values, frozenset(if_empty)
 
 
 def _field_name(names: FieldRule | Key, side: System) -> str:

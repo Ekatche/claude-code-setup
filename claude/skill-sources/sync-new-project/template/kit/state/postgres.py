@@ -204,6 +204,32 @@ class PostgresStateStore:
                 (flow_id, digest, name),
             )
 
+    def save_write_back(self, flow_id: str, ref: str, target_id: str) -> None:
+        """See `StateStore.save_write_back`."""
+        with self._transaction() as connection:
+            connection.execute(
+                "INSERT INTO sync_write_back (flow_id, ref, target_id) VALUES (%s, %s, %s) "
+                "ON CONFLICT (flow_id, ref) DO UPDATE SET target_id = EXCLUDED.target_id",
+                (flow_id, ref, target_id),
+            )
+
+    def pending_write_backs(self, flow_id: str) -> dict[str, str]:
+        """See `StateStore.pending_write_backs`."""
+        with self._transaction() as connection:
+            rows = connection.execute(
+                "SELECT ref, target_id FROM sync_write_back "
+                "WHERE flow_id = %s ORDER BY created_at, ref",
+                (flow_id,),
+            ).fetchall()
+        return {str(ref): str(target_id) for ref, target_id in rows}
+
+    def clear_write_back(self, flow_id: str, ref: str) -> None:
+        """See `StateStore.clear_write_back`."""
+        with self._transaction() as connection:
+            connection.execute(
+                "DELETE FROM sync_write_back WHERE flow_id = %s AND ref = %s", (flow_id, ref)
+            )
+
     def _apply_migration(self, name: str, script: bytes) -> None:
         with self._transaction() as connection:
             _lock_migrations(connection)

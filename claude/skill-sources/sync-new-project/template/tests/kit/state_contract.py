@@ -225,6 +225,21 @@ def check_file_is_seen_once_remembered(store: StateStore) -> None:
     assert store.seen_file("companies", "digest-1") is True
 
 
+def check_write_back_is_pending_until_cleared(store: StateStore) -> None:
+    assert store.pending_write_backs("contacts") == {}
+
+    store.save_write_back("contacts", "a.csv#1", "101")
+    store.save_write_back("contacts", "a.csv#2", "102")
+    store.save_write_back("contacts", "a.csv#1", "103")
+    store.save_write_back("companies", "a.csv#1", "201")
+    assert store.pending_write_backs("contacts") == {"a.csv#1": "103", "a.csv#2": "102"}
+
+    store.clear_write_back("contacts", "a.csv#1")
+    store.clear_write_back("contacts", "unknown")
+    assert store.pending_write_backs("contacts") == {"a.csv#2": "102"}
+    assert store.pending_write_backs("companies") == {"a.csv#1": "201"}
+
+
 CHECKS: tuple[Callable[[StateStore], None], ...] = (
     check_cursor_round_trips,
     check_cursor_is_returned_in_utc,
@@ -237,6 +252,7 @@ CHECKS: tuple[Callable[[StateStore], None], ...] = (
     check_closing_a_dead_letter_needs_a_pending_one,
     check_last_run_is_the_latest_recorded,
     check_file_is_seen_once_remembered,
+    check_write_back_is_pending_until_cleared,
 )
 
 TIMED_CHECKS: tuple[Callable[[StateStore, Wait], None], ...] = (

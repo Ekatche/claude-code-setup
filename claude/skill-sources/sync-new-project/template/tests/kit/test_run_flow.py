@@ -1,9 +1,13 @@
 """One run of one flow: writes, dry run, row rejections, hashes."""
 
+import json
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 
-from kit.contracts.models import Flow, MappingFile
-from kit.runner.ports import RejectedItem
+import pytest
+
+from kit.contracts.models import Flow, MappingFile, Window
+from kit.runner.ports import RejectedItem, SourceItem
 from kit.runner.run import run_flow
 from kit.runner.write_mode import WriteMode
 from kit.state.memory import InMemoryStateStore
@@ -73,22 +77,49 @@ def test_second_identical_run_skips_everything() -> None:
     assert second.written == 0 and second.skipped_unchanged == 2 and len(target.writes) == 1
 
 
-def test_the_window_overlaps_the_cursor_and_is_bounded() -> None:
+def test_the_window_overlaps_the_cursor() -> None:
     source, state = FakeSource([]), InMemoryStateStore(Clock())
     run(source, FakeTarget(), state)
     state.set_cursor(FLOW.id, NOW - timedelta(seconds=60))
     run(source, FakeTarget(), state)
-    state.set_cursor(FLOW.id, NOW - timedelta(days=2))
-    run(source, FakeTarget(), state)
     run(source, FakeTarget(), state, since_override=NOW - timedelta(days=30))
 
-    assert [since for since, _ in source.reads] == [
-        None,
-        NOW - timedelta(seconds=360),
-        NOW - timedelta(seconds=3600),
-        NOW - timedelta(days=30),
+    assert source.reads == [
+        (None, NOW),
+        (NOW - timedelta(seconds=360), NOW),
+        (NOW - timedelta(days=30), NOW),
     ]
-    assert {until for _, until in source.reads} == {NOW}
+
+
+def test_an_old_cursor_is_caught_up_window_by_window_without_skipping(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    changed_at = {"C1": NOW - timedelta(seconds=6000), "C2": NOW - timedelta(seconds=100)}
+
+    class WindowedSource(FakeSource):
+        def read(
+            self, since: datetime | None, until: datetime
+        ) -> Iterator[SourceItem | RejectedItem]:
+            self.reads.append((since, until))
+            for code, moment in changed_at.items():
+                if since is not None and since <= moment <= until:
+                    yield item(code)
+
+    flow = FLOW.model_copy(update={"window": Window(overlap_seconds=0, max_seconds=3600)})
+    source, target, state = WindowedSource([]), FakeTarget(), InMemoryStateStore(Clock())
+    state.set_cursor(FLOW.id, NOW - timedelta(seconds=7200))
+
+    run(source, target, state, flow=flow)
+    first_cursor = state.get_cursor(FLOW.id)
+    logs = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    run(source, target, state, flow=flow)
+
+    middle = NOW - timedelta(seconds=3600)
+    assert first_cursor == middle and state.get_cursor(FLOW.id) == NOW
+    assert source.reads == [(NOW - timedelta(seconds=7200), middle), (middle, NOW)]
+    assert [record.key for batch in target.writes for record in batch] == ["C1", "C2"]
+    [capped] = [log for log in logs if log["event"] == "window_capped"]
+    assert (capped["flow_id"], capped["until"]) == (FLOW.id, middle.isoformat())
 
 
 def test_rejected_row_becomes_a_dead_letter_and_the_rest_is_written() -> None:
@@ -101,6 +132,7 @@ def test_rejected_row_becomes_a_dead_letter_and_the_rest_is_written() -> None:
 
     assert summary.status == "partial" and (summary.written, summary.rejected) == (1, 2)
     assert reasons(state) == ["unmapped_value", "bad_line"]
+    assert [d.key for d in state.list_dead_letters(FLOW.id)] == ["C1", None]
     assert [d.source_ref for d in state.list_dead_letters(FLOW.id)] == [
         "customers.csv#C1",
         "bad.csv#3",
@@ -182,7 +214,7 @@ def test_record_without_key_is_created_and_written_back_by_ref() -> None:
     assert summary.written == 2 and again.skipped_unchanged == 2
     assert [record.key for record in target.writes[0]] == [None, None]
     assert "erp_customer_id" not in target.writes[0][0].values
-    assert source.write_backs == [("new#1", "id-None"), ("new#2", "id-None")]
+    assert source.write_backs == [("new#1", "id-new-0"), ("new#2", "id-new-1")]
 
 
 def test_repeated_dry_runs_do_not_duplicate_dead_letters() -> None:

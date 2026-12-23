@@ -21,16 +21,18 @@ class ContractError(KitError):
 class RowRejected(KitError):
     """A source row cannot be processed."""
 
-    def __init__(self, reason: str, detail: str) -> None:
+    def __init__(self, reason: str, detail: str, key: str | None = None) -> None:
         """Describe the rejection.
 
         Args:
             reason: Stable snake_case code.
             detail: Human-readable explanation.
+            key: Reconciliation key of the row, when it was read before the rejection.
         """
         super().__init__(f"{reason}: {detail}")
         self.reason: str = reason
         self.detail: str = detail
+        self.key: str | None = key
 
 
 class TransportError(KitError):

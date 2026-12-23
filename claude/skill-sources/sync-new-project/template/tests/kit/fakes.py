@@ -89,8 +89,9 @@ class FakeSource:
 class FakeTarget:
     """`RecordTarget` with an `existing` table and switchable per-key errors.
 
-    A record whose key is not in the table is reported as created. `on_write` runs on
-    every call to `write`, so a test can let time pass or raise.
+    A record whose key is not in the table is reported as created and added to it; a
+    record without key gets a new id. `on_write` runs on every call to `write`, so a
+    test can let time pass or raise.
     """
 
     table: dict[str, dict[str, str | None]] = field(default_factory=dict)
@@ -117,7 +118,9 @@ class FakeTarget:
         if error is not None:
             return WriteOutcome(record.key, None, False, error)
         created = record.key not in self.table
-        return WriteOutcome(record.key, f"id-{record.key}", created, None)
+        target_id = f"id-{record.key}" if record.key is not None else f"id-new-{len(self.table)}"
+        self.table.setdefault(record.key or target_id, {})
+        return WriteOutcome(record.key, target_id, created, None)
 
 
 class ExplodingTarget(FakeTarget):

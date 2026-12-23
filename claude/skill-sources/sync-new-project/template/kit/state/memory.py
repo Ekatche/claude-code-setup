@@ -24,6 +24,7 @@ class InMemoryStateStore:
         self._dead_letters: dict[int, DeadLetter] = {}
         self._runs: dict[str, RunSummary] = {}
         self._files: dict[tuple[str, str], str] = {}
+        self._write_backs: dict[tuple[str, str], str] = {}
 
     def get_cursor(self, flow_id: str) -> datetime | None:
         """See `StateStore.get_cursor`."""
@@ -108,6 +109,22 @@ class InMemoryStateStore:
     def remember_file(self, flow_id: str, digest: str, name: str) -> None:
         """See `StateStore.remember_file`."""
         self._files.setdefault((flow_id, digest), name)
+
+    def save_write_back(self, flow_id: str, ref: str, target_id: str) -> None:
+        """See `StateStore.save_write_back`."""
+        self._write_backs[(flow_id, ref)] = target_id
+
+    def pending_write_backs(self, flow_id: str) -> dict[str, str]:
+        """See `StateStore.pending_write_backs`."""
+        return {
+            ref: target_id
+            for (owner, ref), target_id in self._write_backs.items()
+            if owner == flow_id
+        }
+
+    def clear_write_back(self, flow_id: str, ref: str) -> None:
+        """See `StateStore.clear_write_back`."""
+        self._write_backs.pop((flow_id, ref), None)
 
     def _close(self, dead_letter_id: int, status: DeadLetterStatus) -> None:
         letter = self._dead_letters.get(dead_letter_id)

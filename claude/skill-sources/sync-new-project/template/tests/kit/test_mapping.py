@@ -288,3 +288,20 @@ def test_registering_an_existing_name_keeps_the_first_transform() -> None:
         transforms.register("trim")(str.upper)
 
     assert transforms.get("trim")(" a ") == "a"
+
+
+@pytest.mark.parametrize(
+    ("changes", "key"),
+    [
+        ({"country_code": "ZZ"}, "C001"),
+        ({"company_name": ""}, "C001"),
+        ({"customer_code": ""}, None),
+    ],
+)
+def test_a_rejection_carries_the_key_once_it_is_read(
+    changes: dict[str, str], key: str | None
+) -> None:
+    with pytest.raises(RowRejected) as caught:
+        apply_mapping(M1, {**ROW, **changes}, "erp_to_hubspot")
+
+    assert caught.value.key == key

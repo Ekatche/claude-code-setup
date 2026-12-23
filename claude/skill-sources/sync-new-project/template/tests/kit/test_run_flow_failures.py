@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from kit.contracts.models import AbortPolicy, Flow, MappingFile
+from kit.contracts.models import AbortPolicy, Flow
 from kit.errors import HubSpotError, RunAborted, TransportError
 from kit.runner.run import run_flow
 from kit.runner.write_mode import WriteMode
@@ -164,24 +164,6 @@ def test_a_failing_commit_leaves_the_cursor() -> None:
         run(source, FakeTarget(), state)
 
     assert state.get_cursor(FLOW.id) is None and source.commits == [True, False]
-
-
-def test_a_failing_write_back_does_not_create_the_record_again() -> None:
-    class UnwritableSource(FakeSource):
-        def write_back(self, ref: str, target_id: str) -> None:
-            raise TransportError("read-only source")
-
-    mapping = MappingFile.model_validate(
-        {**MAPPING.model_dump(), "write_back": {"erp": "hubspot_id"}}
-    )
-    source, target = UnwritableSource([item("C1")]), FakeTarget()
-    state = InMemoryStateStore(Clock())
-
-    with pytest.raises(TransportError):
-        run_flow(FLOW, mapping, source, target, state, write_mode="apply", now=NOW)
-    again = run_flow(FLOW, mapping, source, target, state, write_mode="apply", now=NOW)
-
-    assert again.skipped_unchanged == 1 and len(target.writes) == 1
 
 
 def test_logs_hold_no_record_value(capsys: pytest.CaptureFixture[str]) -> None:

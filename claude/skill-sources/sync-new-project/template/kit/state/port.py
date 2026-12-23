@@ -184,3 +184,15 @@ class StateStore(Protocol):
     def remember_file(self, flow_id: str, digest: str, name: str) -> None:
         """Remember a file this flow processed; the first name of a digest is kept."""
         ...
+
+    def save_write_back(self, flow_id: str, ref: str, target_id: str) -> None:
+        """Keep an id the source still has to store; a ref saved again takes the new id."""
+        ...
+
+    def pending_write_backs(self, flow_id: str) -> dict[str, str]:
+        """Return the target id of each source ref of a flow that awaits its write-back."""
+        ...
+
+    def clear_write_back(self, flow_id: str, ref: str) -> None:
+        """Forget a pending write-back; an unknown ref changes nothing."""
+        ...
