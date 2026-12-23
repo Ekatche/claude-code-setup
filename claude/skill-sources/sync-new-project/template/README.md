@@ -92,13 +92,17 @@ completes, the rows whose key is known are replayed as described above; the othe
 If the file is replaced or removed first, it never completes:
 
 - the older letters stay blocked. One whose key is known closes when an export writes that key
-  again; any of them expires once its own file is dismissed;
+  again; any of them expires once its own file is dismissed, that is once every archived copy
+  of it is moved out of `failed/`, or out of `processed/` for a file whose rows were refused one
+  by one. Dismiss the oldest file first: the archive of a newer file is what protects the target
+  from the older letters, and moving it away first lets them be replayed;
 - the pending letters of its own rows expire at the next replay: their values are lost;
 - the rows the failed run never reached have no letter at all. Only a later export brings them.
 
-So let the file complete before you replace or remove it. One case is not protected: the failed
+So let the file complete before you replace or remove it. Two cases are not protected: the failed
 run wrote a row without recording it, then the run that completes the file refuses that row
-before its key is known. An older letter of that key can then be replayed over the value.
+before its key is known, or gives it another key. An older letter of the first key can then be
+replayed over the value. Both take a change of the mapping between the two runs.
 
 The letters are chosen once the replay holds the lock of the flow. While another run holds it,
 the replay fails with `locked` and reads nothing.
