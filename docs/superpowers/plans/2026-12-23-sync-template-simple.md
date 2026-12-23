@@ -83,7 +83,7 @@ The body of `flows/companies.py::run` reads in this order and stays under 40 lin
 - [ ] **Step 3:** Implement the two flows, then `scheduler.py`: one `add_job` line per flow with its cron expression written in full, one worker so that one flow runs at a time, a failing flow is logged and the scheduler goes on, SIGTERM stops after the running flow.
 - [ ] **Step 4:** Container: one image (uv, non-root user, `uv sync --frozen`), one Compose service running `python scheduler.py`, one named volume on `/app/var`, variables from `.env`. Makefile targets: `check` (ruff, mypy, pytest), `test`, `run` (`make run FLOW=companies`), `up`, `down`. `.gitlab-ci.yml`: lint, typecheck, test.
 - [ ] **Step 5:** README, at most 130 lines: what a flow file looks like; how to add a flow (copy a flow file, write its mapping, add its line in `scheduler.py`); how to debug one flow on a laptop with a file in `var/incoming/`; dry run and apply; what happens to a refused row; a table "When it fails" (message family, what it means, what to do, where to look: `docker compose logs`, `var/rejects/`, `var/failed/`); a section "Go live" (private app token and scopes, `.env`, `known_hosts` for SFTP, a dry run on a real file, then `SYNC_WRITE_MODE=apply` and `make up`); the known limits of the design.
-- [ ] **Step 6:** Run the verification commands. Expected: 17 passed.
+- [ ] **Step 6:** Run the verification commands. Expected: 17 passed (18 after the controller's fix commit: a file refused entirely goes to `failed/`).
 - [ ] **Step 7:** Commit: `feat: add the two example flows, the scheduler and the container`
 
 ### Task 3: Scaffold, template test, repository wiring

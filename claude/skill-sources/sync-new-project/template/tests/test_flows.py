@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from flows import companies, deals
-from lib.config import ConfigError, Outage, RunResult
+from lib.config import ConfigError, Outage, RunResult, SyncError, UnreadableFile
 from lib.state import read_cursor, write_cursor
 
 SAMPLE = Path(__file__).parent / "fixtures" / "companies_sample.csv"
@@ -52,7 +52,7 @@ def _written(request: httpx.Request) -> httpx.Response:
 
 
 def _one_deal(request: httpx.Request) -> httpx.Response:
-    properties = {"hs_object_id": "7", "dealname": "Roof", "closedate": "2026-02-03T00:00:00Z"}
+    properties = {"hs_object_id": "7", "dealname": "=Roof", "closedate": "2026-02-03T00:00:00Z"}
     return httpx.Response(
         200, json={"total": 1, "results": [{"id": "7", "properties": properties}]}
     )
@@ -92,15 +92,28 @@ def test_an_outage_leaves_the_file_in_place(
 
 
 def test_a_file_without_a_mapped_column_goes_to_failed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SYNC_WRITE_MODE", "apply")
     path, calls = _incoming(tmp_path), list[httpx.Request]()
     path.write_text("code_client;raison_sociale;ca_annuel\nC001;Acme;1\n")
-    companies.run(_api(_written, calls))
+    with pytest.raises(UnreadableFile, match='companies.csv: column "ville" is missing.*failed/'):
+        companies.run(_api(_written, calls))
     assert calls == []
     assert (tmp_path / "failed" / "companies.csv").exists()
-    assert 'incoming/companies.csv: column "ville" is missing' in caplog.text
+
+
+def test_a_file_refused_entirely_goes_to_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SYNC_WRITE_MODE", "apply")
+    _incoming(tmp_path)
+    refuse = _api(lambda request: httpx.Response(400, json={"category": "VALIDATION_ERROR"}), [])
+    with pytest.raises(SyncError, match="refused every row.*moved to failed/"):
+        companies.run(refuse)
+    assert (tmp_path / "failed" / "companies.csv").exists()
+    [rejects] = (tmp_path / "rejects").iterdir()
+    assert len(rejects.read_text().splitlines()) == 4  # the header and the three rows
 
 
 def test_the_oldest_file_is_taken_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -120,7 +133,7 @@ def test_deals_writes_the_file_and_moves_the_cursor(
     write_cursor("deals", SINCE)
     assert deals.run(client=_api(_one_deal, [])) == RunResult(read=1, sent=1, rejected=0)
     [output] = (tmp_path / "outgoing").iterdir()
-    assert output.read_text().splitlines()[1] == "7;Roof;;2026-02-03"
+    assert output.read_text().splitlines()[1] == "7;'=Roof;;2026-02-03"
     cursor = read_cursor("deals")
     assert cursor is not None and cursor > SINCE
 

@@ -63,12 +63,23 @@ def read_rows(data: bytes, required: Collection[str]) -> Iterator[tuple[int, dic
         ) from None
 
 
+def _no_formula(value: str) -> str:
+    """Keep a spreadsheet from running a cell as a formula; a number such as -12.5 is kept."""
+    if value[:1] not in ("=", "+", "-", "@", "\t", "\r"):
+        return value
+    try:
+        float(value)
+    except ValueError:
+        return "'" + value
+    return value
+
+
 def write_rows(columns: Sequence[str], rows: Iterable[dict[str, str]]) -> bytes:
-    """Build a `;` separated UTF-8 file."""
+    """Build a `;` separated UTF-8 file; a text cell that looks like a formula gets a `'`."""
     text = io.StringIO()
     writer = csv.DictWriter(text, fieldnames=columns, delimiter=";")
     writer.writeheader()
-    writer.writerows(rows)
+    writer.writerows({name: _no_formula(cell) for name, cell in row.items()} for row in rows)
     return text.getvalue().encode("utf-8")
 
 

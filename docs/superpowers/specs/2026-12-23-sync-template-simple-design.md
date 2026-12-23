@@ -52,7 +52,7 @@ lib/mapping.py         load a mapping, apply it to one row
 lib/config.py          environment variables, logging
 lib/state.py           the cursor of a HubSpot -> ERP flow, one small JSON file
 scheduler.py           one line per flow and its frequency
-tests/                 seventeen tests
+tests/                 eighteen tests
 docker/                one container, one volume
 ```
 
@@ -76,6 +76,8 @@ functions named in the flow file, where the reader sees them.
 - File to HubSpot: one file per run, the oldest first. All its rows are upserted by key, so a
   rerun is harmless. On success the file moves to `processed/`. On an outage it stays and the next
   run takes it again. A file that cannot be read (encoding, header, over 50 MB) moves to `failed/`.
+- A file of which HubSpot refuses every row moves to `failed/` and the run ends in error: the
+  fault is in the mapping or in a HubSpot property, not in one row.
 - A refused row goes to a rejects CSV (line number and reason, no value). Nothing replays it: the
   data is corrected at the source and the next export writes it.
 - HubSpot to file: records modified since the stored cursor are written to one file. The cursor
@@ -99,7 +101,8 @@ functions named in the flow file, where the reader sees them.
   - `no cursor yet for deals: run once with --since 2026-01-01T00:00:00Z`
 - A rejects line carries the line number and a reason in the same plain words:
   `3,the key column "code_client" is empty`,
-  `7,HubSpot refused the row: VALIDATION_ERROR on property "annualrevenue"`.
+  `7,HubSpot refused the row: VALIDATION_ERROR (INVALID_INTEGER) on property "annualrevenue"`
+  (code and property only when HubSpot names them in its answer).
 - The README has a table "When it fails": each message family and what to do.
 
 ### Budget, enforced by a test
@@ -127,6 +130,7 @@ functions named in the flow file, where the reader sees them.
   makes that harmless.
 - Two flows never run together; a long flow delays the next one.
 - No alert when a flow stops receiving files.
+- A text cell of an exported file that starts like a formula gets a leading `'`.
 
 ## Left to the builder
 

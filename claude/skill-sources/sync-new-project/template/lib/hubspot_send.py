@@ -43,6 +43,23 @@ def describe(response: httpx.Response) -> str:
     return ", ".join(parts)
 
 
+def refusal(error: dict[str, Any], fallback: str = "unknown category") -> str:
+    """Say why HubSpot refused a row: category, error code and property, never its free text.
+
+    HubSpot puts the code and the property name inside its message. They are read from there
+    when they are present and left out otherwise.
+    """
+    text = str(error.get("message", ""))
+    code = re.search(r'"error":\s*"([A-Z_]{1,64})"', text)
+    name = re.search(r'"name":\s*"([A-Za-z0-9_]{1,64})"', text)
+    reason = f"HubSpot refused the row: {safe(error.get('category')) or fallback}"
+    if code:
+        reason += f" ({code.group(1)})"
+    if name:
+        reason += f' on property "{name.group(1)}"'
+    return reason
+
+
 def _wait(response: httpx.Response | None, attempt: int) -> float:
     """Follow `Retry-After` when HubSpot gives seconds, else double the wait each time."""
     header = response.headers.get("Retry-After", "") if response is not None else ""

@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 
 from lib.config import ConfigError, Outage, env
-from lib.hubspot_send import Sleep, describe, json_body, safe, send
+from lib.hubspot_send import Sleep, describe, json_body, refusal, send
 
 _VERSION = "2026-09"
 _BATCH_SIZE = 100
@@ -62,12 +62,12 @@ def _refused(
     reasons: dict[str, str] = {}
     for error in body.get("errors", []):
         for trace in error.get("context", {}).get("objectWriteTraceId", []):
-            reasons[str(trace)] = safe(error.get("category")) or "unknown category"
+            reasons[str(trace)] = refusal(error)
     refused = []
     for position, (line, properties) in enumerate(batch):
         trace = str(position)
         if trace in reasons:
-            refused.append((line, f"HubSpot refused the row: {reasons[trace]}"))
+            refused.append((line, reasons[trace]))
         elif trace not in traces and properties[id_property].casefold() not in keys:
             refused.append((line, "HubSpot gave no result for the row: check it in HubSpot"))
     return refused
@@ -95,8 +95,7 @@ def _upsert_batch(
                 for row in batch
                 for refusal in _upsert_batch(api, object_name, id_property, [row], sleep)
             ]
-        category = safe(json_body(response).get("category")) or f"HTTP {response.status_code}"
-        return [(batch[0][0], f"HubSpot refused the row: {category}")]
+        return [(batch[0][0], refusal(json_body(response), f"HTTP {response.status_code}"))]
     if not response.is_success:
         raise ConfigError(
             f"HubSpot refused the write on {object_name} ({describe(response)}): check the "

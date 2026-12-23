@@ -37,15 +37,15 @@ def number(value: str) -> str:
 CONVERT = {"ca_annuel": number}
 
 
-def _set_aside(path: str, error: UnreadableFile) -> None:
-    """Move an unreadable file out of the way and say why."""
+def _set_aside(path: str, error: UnreadableFile) -> UnreadableFile:
+    """Move an unreadable file out of the way and give the whole sentence to show."""
     if apply_mode():
         files.move(path, "failed")
         outcome = "the file was moved to failed/"
     else:
         outcome = "dry run: the file was left in place"
     where = "" if path in str(error) else f"{path}: "
-    logger.error("%s%s; expected columns are in %s; %s", where, error, MAPPING, outcome)
+    return UnreadableFile(f"{where}{error}; expected columns are in {MAPPING}; {outcome}")
 
 
 def _report_rejects(rejects: list[tuple[int, str]]) -> None:
@@ -70,9 +70,8 @@ def run(client: httpx.Client | None = None) -> RunResult:
     try:
         rows = list(read_rows(files.read(path), {mapping.key_source, *mapping.fields}))
     except UnreadableFile as error:
-        _set_aside(path, error)
-        return RunResult(0, 0, 0)
-    records, rejects, sent = [], [], 0
+        raise _set_aside(path, error) from None
+    records, rejects, sent, folder = [], [], 0, "processed"
     for line, row in rows:
         try:
             records.append((line, to_hubspot(row, mapping, CONVERT)))
@@ -83,7 +82,9 @@ def run(client: httpx.Client | None = None) -> RunResult:
             with client or hubspot.client() as api:
                 hubspot.check_portal(api)
                 refused = hubspot.upsert(api, mapping.object, mapping.key_hubspot, records)
-            files.move(path, "processed")
+            if records and len(refused) == len(records):
+                folder = "failed"  # a fault of the mapping or of HubSpot, not of one row
+            files.move(path, folder)
         except Outage as error:
             raise Outage(f"{error}; {path} stays in place, the next run takes it again") from None
         sent = len(records) - len(refused)
@@ -91,6 +92,11 @@ def run(client: httpx.Client | None = None) -> RunResult:
     _report_rejects(rejects)
     result = RunResult(len(rows), sent, len(rejects))
     log_run(FLOW, result, started)
+    if folder == "failed":
+        raise SyncError(
+            f"HubSpot refused every row of {path}: read the reasons in the rejects file, then "
+            f"check {MAPPING} and the properties in HubSpot; the file was moved to failed/"
+        )
     return result
 
 

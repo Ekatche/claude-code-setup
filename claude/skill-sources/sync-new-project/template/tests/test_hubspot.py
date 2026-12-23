@@ -36,14 +36,18 @@ def test_records_go_in_batches_of_100() -> None:
 def test_a_partly_refused_batch_gives_rejects_with_reasons() -> None:
     error = {
         "category": "VALIDATION_ERROR",
-        "message": "C3 is wrong",
+        "message": 'Property values were not valid: [{"isValid":false,"message":"C3 was not '
+        'a valid number","error":"INVALID_INTEGER","name":"annualrevenue"}]',
         "context": {"objectWriteTraceId": ["1"]},
     }
     answer = {"results": [{"objectWriteTraceId": "0"}], "errors": [error]}
     refused = upsert(
         _api(lambda request: httpx.Response(207, json=answer)), "companies", "erp_id", _records(2)
     )
-    assert refused == [(3, "HubSpot refused the row: VALIDATION_ERROR")]
+    reason = (
+        'HubSpot refused the row: VALIDATION_ERROR (INVALID_INTEGER) on property "annualrevenue"'
+    )
+    assert refused == [(3, reason)]
 
 
 def test_a_429_is_retried_after_retry_after() -> None:

@@ -50,6 +50,8 @@ cursor.
 
 A row without its key, with a value that cannot be converted, or refused by HubSpot is listed in
 `var/rejects/<flow>-<date>.csv` as `ref,reason` (line number or record id). The other rows are sent.
+A HubSpot reason gives the category and, when HubSpot names them, the error code and the property:
+`HubSpot refused the row: VALIDATION_ERROR (INVALID_INTEGER) on property "annualrevenue"`.
 Nothing replays it: correct the data at the source and the next export writes it.
 
 ## When it fails
@@ -65,12 +67,13 @@ A command ends with one line, `ERROR <flow>: <message>`, and exit code 1. A trac
 | `HubSpot ... five times` | HubSpot or network outage | Wait: the next run tries again | `docker compose logs` |
 | `SFTP ...` | Connection, login or host key | Check the `SFTP_` variables | `known_hosts` file |
 | `column "..." is missing from the header` | The export changed | Fix the export or the mapping, put the file back in `incoming/` | `var/failed/` |
+| `HubSpot refused every row of ...` | A fault of the mapping or of a HubSpot property, not of one row | Read the reasons, fix the mapping or the property, put the file back in `incoming/` | `var/rejects/`, `var/failed/` |
 | `the file is not UTF-8` / `not valid CSV` | The export is broken | Export it again | `var/failed/` |
 | `no cursor yet` | First run of a HubSpot to file flow | Run once with `--since` | `var/state/` |
 | `line N refused: ...` | One row was not written | Correct it at the source | `var/rejects/` |
 
-A file moved to `failed/` does not stop the scheduler and does not set an exit code: look for
-`ERROR` in the logs.
+A file moved to `failed/` ends the command with exit code 1. The scheduler logs the same `ERROR`
+line and goes on with the next run.
 
 In Docker: `docker compose -f docker/compose.yaml logs -f scheduler`, and
 `docker compose -f docker/compose.yaml exec scheduler ls var/rejects var/failed`.
@@ -102,3 +105,6 @@ In Docker: `docker compose -f docker/compose.yaml logs -f scheduler`, and
 - Nothing warns when a flow stops receiving files.
 - A file is taken as soon as it appears: the sender must upload under another name, then rename.
 - The deals flow goes back five minutes on each run, so the ERP may receive a deal twice.
+- In an exported file, a text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so that
+  a spreadsheet does not run it as a formula. Numbers are left as they are.
+- SFTP paths (`incoming/`, `outgoing/`, `processed/`, `failed/`) are relative to the login folder.
