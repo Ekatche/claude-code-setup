@@ -49,7 +49,7 @@ def _redact_entry(key: object, value: object) -> object:
 
 def _redact_value(value: object) -> object:
     if isinstance(value, Mapping):
-        return {key: _redact_entry(key, item) for key, item in value.items()}
+        return {str(key): _redact_entry(key, item) for key, item in value.items()}
     if isinstance(value, list | tuple):
         return [_redact_value(item) for item in value]
     return value
@@ -117,4 +117,6 @@ def get_logger(name: str) -> logging.Logger:
         handler.setFormatter(_JsonFormatter())
         logger.addHandler(handler)
         logger.setLevel(logging.INFO)
+        # A root handler would print the exception message and traceback.
+        logger.propagate = False
     return logger

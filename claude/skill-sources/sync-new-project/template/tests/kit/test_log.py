@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -60,7 +61,7 @@ def test_fields_cannot_override_the_base_keys(capsys: pytest.CaptureFixture[str]
 def test_redact_masks_sensitive_keys_at_any_depth() -> None:
     assert redact({"ctx": {"token": "x", "n": 1}}) == {"ctx": {"token": "***", "n": 1}}
     assert redact({"items": [{"password": "p"}, 2]}) == {"items": [{"password": "***"}, 2]}
-    assert redact({"pair": ({1: {"secret": "s"}},)}) == {"pair": [{1: {"secret": "***"}}]}
+    assert redact({"pair": ({1: {"secret": "s"}},)}) == {"pair": [{"1": {"secret": "***"}}]}
 
 
 def test_exception_is_logged_by_type_and_stack_without_its_message(
@@ -109,3 +110,32 @@ def test_unknown_object_is_logged_as_its_type_name(capsys: pytest.CaptureFixture
     out = capsys.readouterr().out
     assert json.loads(out)["obj"] == "<_Leaky>"
     assert "secret-value-123" not in out
+
+
+def test_root_handlers_receive_nothing_from_a_kit_logger() -> None:
+    received: list[logging.LogRecord] = []
+
+    class _Collector(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            received.append(record)
+
+    root = logging.getLogger()
+    collector = _Collector()
+    root.addHandler(collector)
+    try:
+        try:
+            raise ValueError("secret-value-123")
+        except ValueError:
+            get_logger("t").exception("run_failed")
+    finally:
+        root.removeHandler(collector)
+    assert received == []
+
+
+def test_non_string_nested_keys_are_written_as_strings(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    get_logger("keys").info("keyed", extra={"fields": {"ctx": {UUID(int=1): "v"}}})
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["ctx"] == {"00000000-0000-0000-0000-000000000001": "v"}
