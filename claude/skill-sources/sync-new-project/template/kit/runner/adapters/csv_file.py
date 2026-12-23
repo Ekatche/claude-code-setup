@@ -138,6 +138,8 @@ class CsvFileSource:
             self._replay.forget()
             return
         self._replay.commit()
+        if self._reading is not None:
+            self._archives.complete(self._reading)
         while self._taken:
             taken = self._taken[0]
             self._transport.move(taken.name, taken.folder)

@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 import pytest
 
-from kit.errors import HubSpotError, TransportError
+from kit.errors import HubSpotError, PartialUpsert, TransportError
 from kit.hubspot.client import HubSpotClient
 from kit.hubspot.port import UpsertInput, UpsertOutcome
 from tests.kit.hubspot_support import TOKEN, batch, body_of, make, record, refusal
@@ -194,3 +194,30 @@ def test_emails_differing_only_by_case_are_duplicates() -> None:
     with pytest.raises(HubSpotError) as error:
         make(handler).batch_upsert("contacts", "email", inputs)
     assert error.value.category == "duplicate_in_batch"
+
+
+def test_an_outage_after_a_split_keeps_the_outcomes_already_known() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        inputs = body_of(request)["inputs"]
+        keys = [item["id"] for item in inputs]
+        if keys in (["A"], ["B"]):
+            return batch([written(inputs[0])]) if keys == ["A"] else refusal(400, "CONFLICT")
+        return refusal(502 if "A" not in keys else 400, "VALIDATION_ERROR")
+
+    with pytest.raises(PartialUpsert) as error:
+        upsert(make(handler), "A", "B", "C", "D")
+    assert [(o.key, o.error) for o in error.value.outcomes] == [("A", None), ("B", "conflict")]
+    assert isinstance(error.value.cause, TransportError) and error.value.cause.status == 502
+
+
+def test_an_outage_keeps_the_outcomes_of_the_batches_before_it() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        inputs = body_of(request)["inputs"]
+        return (
+            batch([written(item) for item in inputs]) if len(inputs) == 100 else refusal(401, "X")
+        )
+
+    with pytest.raises(PartialUpsert) as error:
+        upsert(make(handler), *[str(n) for n in range(101)])
+    assert len(error.value.outcomes) == 100
+    assert isinstance(error.value.cause, HubSpotError) and error.value.cause.category == "auth"

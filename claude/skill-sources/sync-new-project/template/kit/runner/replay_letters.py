@@ -59,7 +59,12 @@ class Replay:
         A key written from a newer file closes the letters that hold it. Nothing closes a
         letter without key, or under a key that a correction of the mapping has changed: such
         a record passes only while no newer file was processed.
+
+        A file whose run did not complete may have written keys the runner knows nothing of:
+        no letter was closed for them. Until it completes, no older record passes at all.
         """
+        if item.unfinished:
+            return True
         letter = self._letters.get(item.ref)
         known = None if letter is None else letter.key
         return item.outdated and (known is None or known != key)

@@ -106,6 +106,7 @@ class CsvReplay:
         """Drop what the last replay read: it did not succeed, or is over."""
         self._files = {}
         self._recovered = []
+        self._archives.forget()
 
     def _load(self, refs: Iterable[_Ref]) -> None:
         """Read the files of these refs that are not read yet, one after the other."""
@@ -178,7 +179,7 @@ class CsvReplay:
         if ref.line > 0:
             item = loaded.items.get(ref.line, RejectedItem(text, "source_gone"))
             if isinstance(item, SourceItem):
-                item = replace(item, outdated=found.outdated)
+                item = replace(item, outdated=found.outdated, unfinished=found.unfinished)
             return [item]
         if found.seen:
             return []

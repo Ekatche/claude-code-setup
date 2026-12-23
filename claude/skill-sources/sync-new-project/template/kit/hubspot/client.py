@@ -9,7 +9,7 @@ from typing import Literal
 import httpx
 
 from kit.contracts.models import TargetValues
-from kit.errors import HubSpotError, TransportError
+from kit.errors import HubSpotError, PartialUpsert, TransportError
 from kit.http.retry import RetryPolicy, send_with_retry
 from kit.hubspot.limiter import RateLimiter
 from kit.hubspot.port import HubSpotRecord, UpsertInput, UpsertOutcome
@@ -108,11 +108,16 @@ class HubSpotClient:
         # Splitting a refused batch would write both records of a repeated key.
         if len({normalize_key(id_property, item.key) for item in inputs}) != len(inputs):
             raise HubSpotError(400, "duplicate_in_batch")
-        return [
-            outcome
-            for start in range(0, len(inputs), _BATCH_SIZE)
-            for outcome in self._upsert(path, id_property, inputs[start : start + _BATCH_SIZE])
-        ]
+        done: list[UpsertOutcome] = []
+        try:
+            for start in range(0, len(inputs), _BATCH_SIZE):
+                # Extended as the answers come: a failure keeps those before it.
+                done.extend(self._upsert(path, id_property, inputs[start : start + _BATCH_SIZE]))
+        except Exception as error:
+            if not done:
+                raise
+            raise PartialUpsert(done, error) from None
+        return done
 
     def batch_read_by_key(
         self,
@@ -194,7 +199,7 @@ class HubSpotClient:
 
     def _upsert(
         self, path: str, id_property: str, inputs: Sequence[UpsertInput]
-    ) -> list[UpsertOutcome]:
+    ) -> Iterator[UpsertOutcome]:
         """Write one batch, halving it until a refusal is pinned on one input."""
         body = upsert_body(id_property, inputs)
         response = self._send("POST", path, body, idempotent=True)
@@ -203,14 +208,16 @@ class HubSpotClient:
             for outcome in written:
                 if outcome.error is not None:
                     _log_rejected(outcome.error, 207)
-            return written
+            yield from written
+            return
         if len(inputs) == 1:
             code = category_of(response)
             _log_rejected(code, response.status_code)
-            return [UpsertOutcome(inputs[0].key, None, False, code)]
+            yield UpsertOutcome(inputs[0].key, None, False, code)
+            return
         half = len(inputs) // 2
-        first = self._upsert(path, id_property, inputs[:half])
-        return first + self._upsert(path, id_property, inputs[half:])
+        yield from self._upsert(path, id_property, inputs[:half])
+        yield from self._upsert(path, id_property, inputs[half:])
 
     def _send(
         self,

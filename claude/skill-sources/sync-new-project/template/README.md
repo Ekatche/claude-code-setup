@@ -65,9 +65,8 @@ other files wait for the next replay. From then on it counts as processed, like 
 a normal run. A file still in the inbox is left to the next run.
 When the same content was processed since, its dead letter is only closed. When another file of
 the flow was processed since, nothing is written and the letter shows `newer_file_processed`.
-A file counts from its first write on: when its run fails afterwards, it stays in the inbox for
-the next run, and the values it wrote are protected even if it never runs again. If the old
-values are wanted anyway, drop the file into the inbox again, let a run process it, then replay
+A file counts from its first write on, see "Unfinished files" below. If the old values are
+wanted anyway, drop the file into the inbox again, let a run process it, then replay
 to close the letter.
 
 Dropping an old refused file again writes its old values. Dropping the newer file again
@@ -83,6 +82,23 @@ of the mapping, has no such protection: it is replayed only while no newer file 
 processed, even in part, since its own. Otherwise nothing is written and its letter stays, with
 `newer_file_processed`: the row is recovered by an export that holds it again. The rows of a
 file that was never processed wait for that file.
+
+**Unfinished files.** When a run fails after it started to write, its file stays in the inbox for
+the next run. Until a run of that file completes, a replay writes no row and no refused file
+archived before the failed run started, even a row whose key is known: the run may have written
+values it could not record. Their letters stay, with `newer_file_processed`. Once the file
+completes, the rows whose key is known are replayed as described above; the others stay blocked.
+
+If the file is replaced or removed first, it never completes:
+
+- the older letters stay blocked. One whose key is known closes when an export writes that key
+  again; any of them expires once its own file is dismissed;
+- the pending letters of its own rows expire at the next replay: their values are lost;
+- the rows the failed run never reached have no letter at all. Only a later export brings them.
+
+So let the file complete before you replace or remove it. One case is not protected: the failed
+run wrote a row without recording it, then the run that completes the file refuses that row
+before its key is known. An older letter of that key can then be replayed over the value.
 
 The letters are chosen once the replay holds the lock of the flow. While another run holds it,
 the replay fails with `locked` and reads nothing.

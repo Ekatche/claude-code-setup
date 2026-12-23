@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from kit.runner.adapters.csv_format import TOO_LARGE, CsvFormat, unread_digest
+from kit.runner.adapters.csv_started import StartedFiles
 from kit.state.port import StateStore
 from kit.transports.files import (
     MAX_FILE_BYTES,
@@ -31,6 +32,7 @@ class FoundFile:
         archived: Whether it left the inbox.
         seen: Whether a run or a replay processed its content.
         outdated: Whether another content of the flow was processed since, even in part.
+        unfinished: Whether a newer content was started and did not complete.
     """
 
     name: str
@@ -40,6 +42,7 @@ class FoundFile:
     archived: bool
     seen: bool
     outdated: bool
+    unfinished: bool
 
     @property
     def processed(self) -> bool:
@@ -54,8 +57,9 @@ class CsvArchives:
     The state store remembers its content, as for any processed file, and its archive name.
 
     A file is newer than the archives from its first write on, even if its run then fails and it
-    never leaves the inbox. The store cannot list what it remembers, so the mark is on the
-    newest archive of that moment: it and the older ones are outdated, wherever the file goes.
+    never leaves the inbox. `StartedFiles` notes it on the newest archive of that moment: it and
+    the older ones are outdated, wherever the file goes. Until that file completes, what it wrote
+    is not known for sure.
     """
 
     def __init__(
@@ -73,6 +77,8 @@ class CsvArchives:
         self._state = state
         self._flow_id = flow_id
         self._inbox, self._glob = split_pattern(pattern)
+        self._started = StartedFiles(state, flow_id)
+        self._unfinished: list[tuple[RemoteFile, int]] | None = None  # see `_open_starts`
 
     def find(self, file: str, digest: str) -> FoundFile | None:
         """Look for a file by its name in the inbox and the start of its digest.
@@ -92,13 +98,15 @@ class CsvArchives:
 
     def remember(self, found: FoundFile) -> None:
         """Count a refused file as processed, now that a replay handled all its records."""
+        content = hashlib.sha256(found.data).hexdigest()
+        self.complete(content)
         # The content last: a file that is only half remembered is recovered again.
-        for digest in (_mark("recovered", found.name), hashlib.sha256(found.data).hexdigest()):
+        for digest in (_recovered(found.name), content):
             self._state.remember_file(self._flow_id, digest, found.name)
 
     def start_recovery(self, found: FoundFile) -> None:
         """Count a refused file as newer than the older ones, before its first write."""
-        self._remember("started", found.name)
+        self._started.start(hashlib.sha256(found.data).hexdigest(), found.name)
 
     def start_run(self, digest: str) -> None:
         """Count a file of the inbox as newer than every archive, before its first write.
@@ -107,18 +115,25 @@ class CsvArchives:
         once two contents were started since an archive, it is outdated for both.
         """
         archives = self._archives()
-        if not archives:
-            return
-        newest = max(archives, key=_age).name
-        if self._marked("overtaken", newest) and not self._marked(digest, newest):
-            self._remember("overtaken twice", newest)
-        self._remember(digest, newest)
-        self._remember("overtaken", newest)
+        if archives:
+            self._started.start(digest, max(archives, key=_age).name)
+
+    def complete(self, digest: str) -> None:
+        """Note that every record of a started content is settled.
+
+        It comes before the file is archived or remembered: once it left the inbox, nothing
+        would complete it any more.
+        """
+        self._started.complete(digest, lambda: [file.name for file in self._archives()])
+
+    def forget(self) -> None:
+        """Drop what was read of the marks: another run may have changed them."""
+        self._unfinished = None
 
     def _candidates(self, file: str) -> Iterator[RemoteFile]:
         """Give the files that may be the one of a ref: processed, refused, then waiting."""
         failed = self._named("failed", file)
-        recovered = [item for item in failed if self._marked("recovered", item.name)]
+        recovered = [item for item in failed if self._recovered(item.name)]
         yield from sorted([*self._named("processed", file), *recovered], key=_age)
         yield from sorted((item for item in failed if item not in recovered), key=_age)
         yield from self._named(self._inbox, file)
@@ -139,6 +154,7 @@ class CsvArchives:
             archived=listed.name.startswith(("processed/", "failed/")),
             seen=refusal is None and self._state.seen_file(self._flow_id, digest),
             outdated=refusal is None and self._outdated(listed, digest),
+            unfinished=refusal is None and self._before_unfinished(listed, digest),
         )
 
     def _outdated(self, file: RemoteFile, digest: str) -> bool:
@@ -149,21 +165,29 @@ class CsvArchives:
         """
         age = _age(file)
         for other in self._archives():
-            if other.name.startswith("processed/"):
-                newer = _age(other)[0] >= age[0] and not self._is_copy(other, file, digest)
-            else:
-                newer = _age(other) > age and self._marked("started", other.name)
-            if newer or (_age(other) >= age and self._overtaken(other, digest)):
+            taken = other.name.startswith("processed/") and _age(other)[0] >= age[0]
+            if taken and not self._is_copy(other, file, digest):
+                return True
+            if _age(other) >= age and self._started.overtaken(other.name, digest):
                 return True
         return False
 
-    def _overtaken(self, archive: RemoteFile, digest: str) -> bool:
-        """Tell whether a run started another content than this one after an archive."""
-        if not self._marked("overtaken", archive.name):
-            return False
-        return self._marked("overtaken twice", archive.name) or not self._marked(
-            digest, archive.name
+    def _before_unfinished(self, file: RemoteFile, digest: str) -> bool:
+        """Tell whether another content was started since this archive and did not complete."""
+        return any(
+            _age(other) >= _age(file) and not self._started.is_start_of(digest, number, other.name)
+            for other, number in self._open_starts()
         )
+
+    def _open_starts(self) -> list[tuple[RemoteFile, int]]:
+        """List the starts that did not complete, once per replay: it asks for every archive."""
+        if self._unfinished is None:
+            self._unfinished = [
+                (file, number)
+                for file in self._archives()
+                for number in self._started.unfinished(file.name)
+            ]
+        return self._unfinished
 
     def _archives(self) -> list[RemoteFile]:
         """List the archived files of the flow."""
@@ -179,17 +203,14 @@ class CsvArchives:
             return other.name == file.name
         return hashlib.sha256(self._transport.read(other.name)).hexdigest() == digest
 
-    def _marked(self, what: str, archive: str) -> bool:
-        return self._state.seen_file(self._flow_id, _mark(what, archive))
-
-    def _remember(self, what: str, archive: str) -> None:
-        self._state.remember_file(self._flow_id, _mark(what, archive), archive)
+    def _recovered(self, archive: str) -> bool:
+        return self._state.seen_file(self._flow_id, _recovered(archive))
 
 
 def _age(file: RemoteFile) -> Age:
     return archive_time(file.name) or "", file.modified_at, file.name
 
 
-def _mark(what: str, archive: str) -> str:
-    """Identify what happened to an archive by its name, which no other archive takes."""
-    return hashlib.sha256(f"{what}:{archive}".encode()).hexdigest()
+def _recovered(archive: str) -> str:
+    """Identify the recovery of an archive by its name, which no other archive takes."""
+    return hashlib.sha256(f"recovered:{archive}".encode()).hexdigest()

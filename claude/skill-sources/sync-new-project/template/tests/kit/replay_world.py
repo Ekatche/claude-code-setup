@@ -47,17 +47,21 @@ class HoldingTarget(FakeTarget):
     """`FakeTarget` that keeps the name each key holds.
 
     With `fails_after`, a call handles that many records at most, then fails as an outage does.
+    With `loses_answer`, a call that fails says nothing of what it handled: all, by default.
     """
 
     held: dict[str | None, str | None] = field(default_factory=dict)
     fails_after: int | None = None
+    loses_answer: bool = False
 
     def write(
         self, records: Sequence[MappedRecord], operations: frozenset[str]
     ) -> list[WriteOutcome]:
-        if self.fails_after is None:
-            return self._hold(records, operations)
         outcomes = self._hold(records[: self.fails_after], operations)
+        if self.loses_answer:
+            raise TransportError("target: timeout")
+        if self.fails_after is None:
+            return outcomes
         raise PartialWrite(outcomes, TransportError("target: status 503"))
 
     def _hold(
@@ -142,6 +146,10 @@ class World:
             write_mode=mode,
             now=datetime.now(UTC),
         )
+
+    def lose(self, name: str) -> None:
+        """Remove an export that waits in the inbox."""
+        (self.inbox.root / "incoming" / f"companies_{name}.csv").unlink()
 
     def letters(self) -> list[tuple[str, int, str]]:
         """File, line and reason of each pending dead letter."""

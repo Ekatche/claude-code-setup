@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # the ports import this module
+    from kit.hubspot.port import UpsertOutcome
     from kit.runner.ports import WriteOutcome
 
 
@@ -67,6 +68,21 @@ class PartialWrite(KitError):
         """
         super().__init__(f"partial write: {type(cause).__name__}")
         self.outcomes: Sequence[WriteOutcome] = outcomes
+        self.cause: Exception = cause
+
+
+class PartialUpsert(KitError):
+    """HubSpot failed as a whole after it had answered for the first inputs of an upsert."""
+
+    def __init__(self, outcomes: "Sequence[UpsertOutcome]", cause: Exception) -> None:
+        """Keep the answers already given.
+
+        Args:
+            outcomes: One outcome per answered input, for the first inputs of the call.
+            cause: Failure that stopped the call.
+        """
+        super().__init__(f"partial upsert: {type(cause).__name__}")
+        self.outcomes: Sequence[UpsertOutcome] = outcomes
         self.cause: Exception = cause
 
 

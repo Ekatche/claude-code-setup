@@ -77,6 +77,10 @@ class HubSpotPort(Protocol):
 
         Returns:
             One outcome per input, in input order.
+
+        Raises:
+            PartialUpsert: HubSpot failed as a whole after it had answered for some inputs.
+            KitError: HubSpot failed as a whole; no input has a known outcome.
         """
         ...
 

@@ -22,11 +22,14 @@ class SourceItem:
         row: The record.
         outdated: Whether the source gave newer records since this one, as a whole; only a
             replay reads such a record.
+        unfinished: Whether some of those newer records may have been written without the runner
+            knowing it: the run that read them did not complete.
     """
 
     ref: str
     row: SourceRow
     outdated: bool = False
+    unfinished: bool = False
 
 
 @dataclass(frozen=True)
@@ -87,7 +90,8 @@ class RecordSource(Protocol):
         """Note, before the first write of an applied run, that the target may change.
 
         From then on a replay treats what was read as newer than what came before it, whether
-        or not the run ends well. It is not processed yet: `commit` tells.
+        or not the run ends well. It is not processed yet: `commit` tells. Until then no older
+        record is replayed, whatever its key.
         """
         ...
 

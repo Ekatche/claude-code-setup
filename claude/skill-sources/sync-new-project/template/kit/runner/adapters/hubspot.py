@@ -4,8 +4,15 @@ from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 
 from kit.contracts.models import MappingFile
-from kit.errors import HubSpotError, RowRejected, TransportError, WriteNotAllowed
-from kit.hubspot.port import HubSpotPort, UpsertInput
+from kit.errors import (
+    HubSpotError,
+    PartialUpsert,
+    PartialWrite,
+    RowRejected,
+    TransportError,
+    WriteNotAllowed,
+)
+from kit.hubspot.port import HubSpotPort, UpsertInput, UpsertOutcome
 from kit.hubspot.wire import normalize_key
 from kit.mapping.engine import MappedRecord
 from kit.observability.log import get_logger
@@ -59,6 +66,7 @@ class HubSpotTarget:
 
         Raises:
             WriteNotAllowed: The token belongs to another account.
+            PartialWrite: HubSpot failed after it had answered for the first records.
         """
         self._account.check()
         refusals = self._refusals(records, operations)
@@ -67,17 +75,12 @@ class HubSpotTarget:
             for record, refusal in zip(records, refusals, strict=True)
             if record.key is not None and refusal is None
         ]
-        done = iter(self._port.batch_upsert(self._object, self._key, inputs) if inputs else [])
-        results: list[WriteOutcome] = []
-        for record, refusal in zip(records, refusals, strict=True):
-            if refusal is not None:
-                results.append(WriteOutcome(record.key, None, False, refusal))
-                continue
-            outcome = next(done)
-            results.append(
-                WriteOutcome(record.key, outcome.hubspot_id, outcome.created, outcome.error)
-            )
-        return results
+        try:
+            done = self._port.batch_upsert(self._object, self._key, inputs) if inputs else []
+        except PartialUpsert as partial:
+            known = _in_order(records, refusals, partial.outcomes)
+            raise PartialWrite(known, partial.cause) from None
+        return _in_order(records, refusals, done)
 
     def _refusals(
         self, records: Sequence[MappedRecord], operations: frozenset[str]
@@ -180,6 +183,25 @@ class HubSpotSource:
             if error.category == "auth" or error.status == 408:  # a timeout is transient
                 raise
             raise RowRejected("write_back_refused", error.category) from None
+
+
+def _in_order(
+    records: Sequence[MappedRecord],
+    refusals: Sequence[str | None],
+    done: Sequence[UpsertOutcome],
+) -> list[WriteOutcome]:
+    """Give one outcome per record, up to the first one that was sent and has no answer."""
+    answers = iter(done)
+    results: list[WriteOutcome] = []
+    for record, refusal in zip(records, refusals, strict=True):
+        if refusal is not None:
+            results.append(WriteOutcome(record.key, None, False, refusal))
+            continue
+        answer = next(answers, None)
+        if answer is None:
+            break
+        results.append(WriteOutcome(record.key, answer.hubspot_id, answer.created, answer.error))
+    return results
 
 
 def _operation(key: str, present: set[str]) -> str:

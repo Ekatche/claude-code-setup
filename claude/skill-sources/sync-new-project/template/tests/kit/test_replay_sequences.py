@@ -19,7 +19,7 @@ STEPS_OF_A_SEQUENCE = (
     *("replay",) * 5,
     *("drop", "run", "dry_run", "dry_replay", "race"),
     *("refuse", "accept", "accept", "mapping", "mapping", "encoding"),
-    *("outage", "outage", "replace_and_run"),
+    *("outage", "outage", "answer_lost", "answer_lost", "replace_and_run"),
 )
 
 
@@ -75,6 +75,16 @@ class Sequence:
         with suppress(TransportError):
             action()
         self.world.target.fails_after = None
+
+    def answer_lost(self) -> None:
+        """The target applies part of a batch or all of it, then fails without saying so."""
+        self.world.target.loses_answer = True
+        self.world.target.fails_after = self.random.choice([None, 1, 2])
+        action = self.random.choice([self.run, self.run, self.replay])
+        self.history[-1] += f" {action.__name__} after {self.world.target.fails_after}"
+        with suppress(TransportError):
+            action()
+        self.world.target.loses_answer, self.world.target.fails_after = False, None
 
     def dry_run(self) -> None:
         with suppress(RunAborted):
