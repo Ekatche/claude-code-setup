@@ -86,8 +86,9 @@ def write_rows(columns: Sequence[str], rows: Iterable[dict[str, str]]) -> bytes:
 
 
 def _cell(value: str) -> str:
-    """Quote a rejects cell only when CSV needs it, so that reasons stay easy to read."""
-    if "," in value or "\n" in value or value.startswith('"'):
+    """Disarm a formula, and quote only when CSV needs it, so that reasons stay easy to read."""
+    value = _no_formula(value)
+    if any(sign in value for sign in ",;\n\r") or value.startswith('"'):
         return '"' + value.replace('"', '""') + '"'
     return value
 

@@ -11,7 +11,7 @@ import pytest
 from flows.from_hubspot import deals
 from flows.to_hubspot import companies
 from lib.config import ConfigError, Outage, RunResult, SyncError, UnreadableFile
-from lib.csvfile import read_rows
+from lib.csvfile import read_rows, write_rejects
 from lib.state import read_cursor, write_cursor
 
 SAMPLE = Path(__file__).parent / "fixtures" / "companies_sample.csv"
@@ -137,6 +137,12 @@ def test_a_line_with_fewer_fields_makes_the_file_unreadable() -> None:
     cut_in_two = b"code_client;raison_sociale;ville\nC001;Acme\nSA;Lyon\n"
     with pytest.raises(UnreadableFile, match="line 2 has fewer fields than the header"):
         list(read_rows(cut_in_two, {"code_client"}))
+
+
+def test_a_refused_row_cannot_run_as_a_formula(tmp_path: Path) -> None:
+    path = write_rejects(str(tmp_path), "to_hubspot.test", [("=1+1", '@x;"y"')])
+    assert path is not None
+    assert Path(path).read_text().splitlines()[1:] == ['\'=1+1,"\'@x;""y"""']
 
 
 def test_the_oldest_file_is_taken_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
