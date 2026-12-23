@@ -214,12 +214,15 @@ def git(*args: str, stdin: str = "") -> str | None:
 
 
 def default_branch() -> str | None:
-    """The remote head when it is known, else a local `main` or `master`."""
-    if remote := git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"):
+    """Full name of the remote head when it is known, else of a local `main` or `master`.
+
+    A full name, because git reads a short one as a tag before it reads it as a branch.
+    """
+    if remote := git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"):
         return remote.strip()
-    for name in ("main", "master"):
-        if git("rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
-            return name
+    for ref in ("refs/heads/main", "refs/heads/master"):
+        if git("show-ref", "--verify", ref):
+            return ref
     return None
 
 

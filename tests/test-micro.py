@@ -276,6 +276,18 @@ def case_compact_keeps_what_the_default_branch_does_not_hold():
         git("add", "--", extra, cwd=app)
         git("commit", "-q", "-m", "local", "--", extra, cwd=app)
         assert f"{N}: not in the default branch" in run(app, "compact").stdout
+    # Tags named like the default branch still hold the plan, the branch itself no longer does.
+    with world() as app:
+        path = plan(app, f"archive/{old}", U, card=card)
+        commit_all(app)
+        for name in ("main", "origin/main"):
+            git("tag", name, cwd=app)
+        git("rm", "-q", "--cached", "--", path, cwd=app)
+        git("commit", "-q", "-m", "drop the plan", cwd=app)
+        assert f"{U}: not in the default branch" in run(app, "compact").stdout
+        git("update-ref", "refs/remotes/origin/main", "refs/heads/main", cwd=app)
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=app)
+        assert f"{U}: not in the default branch" in run(app, "compact", "--apply").stdout and path.exists()
     with world() as app:
         for slug in (U, W):
             plan(app, f"archive/{old}", slug, card=card)
