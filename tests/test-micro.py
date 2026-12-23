@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""micro.py: recall of past micro-dev plans, by file or by words.
+"""micro.py: recall of past micro-dev plans, and compaction of past months.
 
 Each case builds a throwaway git repository with the project under `app/` and
 runs the real command line. Stdlib and git only, no network, no service.
 """
 import contextlib
 import datetime
+import importlib.util
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "claude" / "skill-sources" / "micro-dev" / "scripts" / "micro.py"
+# The machine's own git settings (ignore file, hooks, signing) must not reach the throwaway repositories.
+os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 
 @contextlib.contextmanager
@@ -27,6 +31,29 @@ def world():
                         ("config", "user.email", "test@example.com")):
             subprocess.run(["git", "-C", str(base), *command], check=True, capture_output=True)
         yield app
+
+
+def git(*args, cwd) -> str:
+    return subprocess.run(["git", *map(str, args)], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def commit_all(app) -> None:
+    git("add", "-A", cwd=app)
+    git("commit", "-q", "-m", "work", cwd=app)
+
+
+def tree(folder) -> dict[str, bytes]:
+    """Every file under `folder` with its content."""
+    return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("micro", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["micro"] = module  # dataclasses look their module up by name
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(module)
+    return module
 
 
 def month(delta: int) -> str:
@@ -72,6 +99,21 @@ def run(cwd, *args) -> subprocess.CompletedProcess:
                           text=True, env=env, check=False)
 
 
+def next_line(out: str) -> str:
+    """The one command printed after `next: `."""
+    [command] = [line.removeprefix("next: ") for line in out.splitlines() if line.startswith("next: ")]
+    return command
+
+
+def recover(text, *, slug, cwd, file="PLAN.md") -> str:
+    """Run the two recovery lines of a digest for one file of one plan."""
+    log, show = [shlex.split(line.replace("<slug>/PLAN.md", f"{slug}/{file}"))
+                 for line in text.splitlines() if line.startswith("git ")]
+    commit = git(*log[1:], cwd=cwd).strip()
+    revision = " ".join(show[2:]).replace("<that commit>", commit)
+    return git("show", revision, cwd=cwd)
+
+
 def case_recall_by_file_ranks_and_caps():
     A, B, C = "20260901-exact-file", "20260902-folder", "20260903-other-folder"
     D, E = "20260904-grader", "20260905-docs"
@@ -96,8 +138,11 @@ def case_recall_by_file_ranks_and_caps():
 def case_recall_reads_three_stores_and_plans_without_card():
     P1, P2, P3 = "20260901-active-old", "20260902-archived", "20260903-digest-only"
     P4, P5 = "20260904-empty-labels", "20260905-two-line-field"
+    P6, P7 = "20260906-nested-scope", "20260907-bare-paths"
     card = (("x/y.py",), "from the folder", "a reason", "nothing")
     scope = "- **Files touched**: `lib/a.py`, `lib/b.py` — run `make check` after\n- **Files NOT touched**: `lib/c.py`"
+    nested = ("- **Files touched**:\n  - `nest/a.py`\n  - `nest/b.py` — new\n"
+              "  - `nest/c.py`, `nest/d.py` — keeps `half_up`, then `make lint`\n- **Files NOT touched**: `nest/e.py`")
     with world() as app:
         plan(app, "", P1, status="planned", description="zebra", scope=scope)
         plan(app, f"archive/{month(-3)}", P2, card=card)
@@ -115,8 +160,137 @@ def case_recall_reads_three_stores_and_plans_without_card():
         for slug in (P4, P5):
             out = run(app, "recall", slug).stdout
             assert "  task: " in out and "changed:" not in out
+        plan(app, "", P6, scope=nested)
+        for name in "abcd":
+            out = run(app, "recall", f"nest/{name}.py").stdout
+            assert P6 in out and "`half_up`" not in out and "`make lint`" not in out
+        assert P6 not in run(app, "recall", "nest/e.py").stdout
+        path = plan(app, "", P7, card=(("bare/one.py", "bare/two.py"), "a change", "a reason", "nothing"))
+        path.write_text(path.read_text(encoding="utf-8").replace("`", ""), encoding="utf-8")
+        out = run(app, "recall", "bare/two.py").stdout
+        assert "  files: `bare/one.py`, `bare/two.py`" in out and "  changed: a change" in out
         folder_without_docs_micro = app.parent
         assert run(folder_without_docs_micro, "recall", "x").returncode == 2
+
+
+def case_compact_writes_the_digest_and_is_repeatable():
+    old = month(-3)
+    A, B, C, U, LATE = "20260905-a", "20260906-b", "20260907-c", "20260908-untracked", "20260909-late"
+    with world() as app:
+        repo, archive = app.parent, app / "docs" / "micro" / "archive"
+        (app / ".gitignore").write_text(".DS_Store\n", encoding="utf-8")
+        plan(app, f"archive/{old}", A, card=(("api/format.py",), "rounds half-up", "gaps of 0.01", "Decimal only"))
+        plan(app, f"archive/{old}", B, task="Fix b", scope="- **Files touched**: `src/b.py`")
+        folder = plan(app, f"archive/{old}", C, card=(("c.py",), "c changed", "c why", "c watch")).parent
+        (folder / "stale.py").write_text("stale\n", encoding="utf-8")
+        (folder / ".DS_Store").write_text("x", encoding="utf-8")
+        log = archive / old / f"DAILY_LOG-{old}-12.md"
+        log.write_text(f"# {old}-12\n\n- [x] 09:42 fix-typo — Fix the install command\n", encoding="utf-8")
+        commit_all(app)
+        plan(app, f"archive/{old}", U)
+
+        before = tree(app)
+        out = run(app, "compact").stdout
+        assert tree(app) == before
+        assert out.strip().endswith("ready: 4")
+        assert f"compact {old}/{C}, deletes ignored .DS_Store\n" in out and out.count("deletes ignored") == 1
+        out = run(app, "compact", "--apply").stdout
+        assert f"wrote docs/micro/archive/{old}.md\n" in out
+        d = (archive / f"{old}.md").read_text(encoding="utf-8")
+        assert outcome((("api/format.py",), "rounds half-up", "gaps of 0.01", "Decimal only")) in d
+        assert outcome((("c.py",), "c changed", "c why", "c watch")) in d
+        assert "- task: Fix b" in d and "- files: `src/b.py`" in d
+        assert d.count("## Fast path") == 1
+        assert f"- {old}-12 [x] 09:42 fix-typo — Fix the install command\n" in d and f"# {old}-12" not in d
+        assert not any((archive / old / slug).exists() for slug in (A, B, C)) and not log.exists()
+        assert (archive / old / U).exists()
+
+        # Undo, then apply again: nothing is duplicated.
+        git("restore", "--", f"docs/micro/archive/{old}", cwd=app)
+        assert (archive / old / A / "PLAN.md").exists()
+        run(app, "compact", "--apply")
+        assert (archive / f"{old}.md").read_text(encoding="utf-8") == d
+        assert all(d.count(f"## {s}\n") == 1 for s in (A, B, C)) and d.count(f"- {old}-12 ") == 1
+
+        # The printed command stages the digest and the deletions, and leaves U alone.
+        subprocess.run(next_line(out), shell=True, cwd=app, check=True, capture_output=True)
+        status = git("status", "--porcelain", "-uall", cwd=app).splitlines()
+        assert [line for line in status if U in line] == [f"?? app/docs/micro/archive/{old}/{U}/PLAN.md"]
+        assert all(line[1] == " " for line in status if U not in line)
+        git("commit", "-q", "-m", "compact", cwd=app)
+        for cwd in (app, repo):
+            assert "## Outcome" in recover(d, slug=A, cwd=cwd)
+            assert recover(d, slug=C, file="stale.py", cwd=cwd) == "stale\n"
+        assert A in run(app, "recall", "api/format.py").stdout
+        out = run(app, "recall", "src/b.py").stdout
+        assert f"{B} [done] docs/micro/archive/{old}.md\n" in out and "  task: Fix b" in out
+
+        # Nothing left to compact: the digest stays. A plan closed late joins it, and the empty folder goes.
+        assert run(app, "compact", "--apply").stdout.strip().endswith("ready: 0")
+        assert (archive / f"{old}.md").read_text(encoding="utf-8") == d
+        (archive / old / U).rename(archive / old / LATE)
+        commit_all(app)
+        run(app, "compact", "--apply")
+        d = (archive / f"{old}.md").read_text(encoding="utf-8")
+        assert all(d.count(f"## {s}\n") == 1 for s in (A, B, C, LATE)) and d.count(f"- {old}-12 ") == 1
+        assert "- task: Fix b" in d and not (archive / old).exists()
+
+
+def case_compact_keeps_what_the_default_branch_does_not_hold():
+    old, date = month(-3), datetime.date
+    U, M, S, W = "20260901-untracked", "20260902-moved", "20260903-side", "20260904-edited"
+    P, R, I, N = "20260905-planned", "20260906-recent", "20260907-ignored", "20260908-extra-file"
+    card = (("x.py",), "a change", "a reason", "nothing")
+    with world() as app:
+        archive = app / "docs" / "micro" / "archive"
+        (app / ".gitignore").write_text(f"{I}/\n", encoding="utf-8")
+        plan(app, "", M, card=card)
+        edited = plan(app, f"archive/{old}", W, card=card)
+        plan(app, f"archive/{old}", P, status="planned")
+        extra = plan(app, f"archive/{old}", N, card=card).with_name("notes.md")
+        plan(app, f"archive/{month(-1)}", R, card=card)
+        commit_all(app)
+        git("checkout", "-q", "-b", "side", cwd=app)
+        plan(app, f"archive/{old}", S, card=card)
+        commit_all(app)
+        git("checkout", "-q", "main", cwd=app)
+        for slug in (U, S, I):
+            plan(app, f"archive/{old}", slug, card=card)
+        git("mv", f"docs/micro/{M}", f"docs/micro/archive/{old}/{M}", cwd=app)
+        edited.write_text(edited.read_text(encoding="utf-8") + "one more line\n", encoding="utf-8")
+        extra.write_text("not committed\n", encoding="utf-8")
+
+        before = tree(app)
+        out = run(app, "compact", "--apply").stdout
+        for slug in (U, M, S, W, I, N):
+            assert f"{slug}: not in the default branch" in out, slug
+        assert f"{P}: status is planned" in out and R not in out
+        assert out.strip().endswith("ready: 0") and tree(app) == before and not (archive / f"{old}.md").exists()
+
+        # The remote head wins over the local branch, which may hold commits not pushed yet.
+        git("update-ref", "refs/remotes/origin/main", "main", cwd=app)
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=app)
+        extra.unlink()
+        assert f"compact {old}/{N}\n" in run(app, "compact").stdout
+        extra.write_text("committed, not pushed\n", encoding="utf-8")
+        git("add", "--", extra, cwd=app)
+        git("commit", "-q", "-m", "local", "--", extra, cwd=app)
+        assert f"{N}: not in the default branch" in run(app, "compact").stdout
+    with world() as app:
+        for slug in (U, W):
+            plan(app, f"archive/{old}", slug, card=card)
+        commit_all(app)
+        git("branch", "-m", "trunk", cwd=app)
+        *lines, last = run(app, "compact", "--apply").stdout.splitlines()
+        assert len(lines) == 2 and all(line.endswith(": no default branch found") for line in lines)
+        assert last == "ready: 0"
+    with tempfile.TemporaryDirectory() as tmp:
+        (pathlib.Path(tmp) / "docs" / "micro").mkdir(parents=True)
+        done = run(tmp, "compact")
+        assert done.returncode == 2 and len(done.stderr.splitlines()) == 1 and not done.stdout
+    micro = load_module()
+    assert micro.is_old("2026-11", date(2027, 1, 15)) and not micro.is_old("2026-12", date(2027, 1, 15))
+    assert not micro.is_old("2026-13", date(2027, 6, 1)) and not micro.is_old("notes", date(2027, 6, 1))
 
 
 def main() -> int:
