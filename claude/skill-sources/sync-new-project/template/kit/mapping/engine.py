@@ -1,0 +1,94 @@
+"""Apply a mapping file to one source record. No I/O."""
+
+from dataclasses import dataclass
+
+from kit.contracts.models import Direction, FieldRule, MappingFile, SourceRow, System, TargetValues
+from kit.errors import RowRejected
+from kit.mapping import transforms
+
+
+@dataclass(frozen=True)
+class MappedRecord:
+    """A source record translated for the target system.
+
+    Attributes:
+        key: Reconciliation key, `None` when the target assigns it on create.
+        values: Value of each target field, the target key property included.
+        if_empty: Target fields of `values` that never replace an existing value.
+    """
+
+    key: str | None
+    values: TargetValues
+    if_empty: frozenset[str]
+
+
+def apply_mapping(mapping: MappingFile, row: SourceRow, direction: Direction) -> MappedRecord:
+    """Translate one source record according to a mapping.
+
+    Args:
+        mapping: Rules of the flow.
+        row: Record read from the source system.
+        direction: Which system is the source.
+
+    Returns:
+        The key and the values to write to the target system.
+
+    Raises:
+        RowRejected: The record cannot be mapped; the detail never holds a source value.
+        ContractError: A rule names an unknown transform.
+    """
+    source: System = "erp" if direction == "erp_to_hubspot" else "hubspot"
+    target: System = "hubspot" if source == "erp" else "erp"
+    key = _read_key(mapping, row, source)
+    values: TargetValues = {}
+    if_empty: set[str] = set()
+    for rule in mapping.fields:
+        if rule.owner != source:
+            continue
+        field = _field_name(rule, target)
+        raw = row.get(_field_name(rule, source))
+        if raw is None or not raw.strip():
+            if rule.required:
+                raise RowRejected("missing_required_field", field)
+            values[field] = None
+        else:
+            value = _transform(rule, raw, field)
+            if rule.map is None or value in rule.map:
+                values[field] = value if rule.map is None else rule.map[value]
+            elif rule.on_unmapped == "reject_row":
+                raise RowRejected("unmapped_value", field)
+            elif rule.on_unmapped == "default":
+                values[field] = rule.default
+            else:
+                continue
+        if rule.write == "if_empty":
+            if_empty.add(field)
+    values[getattr(mapping.key, target)] = key
+    return MappedRecord(key=key, values=values, if_empty=frozenset(if_empty))
+
+
+def _field_name(rule: FieldRule, side: System) -> str:
+    """Name of the field of a rule on one side."""
+    return rule.erp if side == "erp" else rule.hubspot
+
+
+def _read_key(mapping: MappingFile, row: SourceRow, source: System) -> str | None:
+    """Read the key, `None` only when the target assigns it and writes it back."""
+    name = mapping.key.erp if source == "erp" else mapping.key.hubspot
+    key = row.get(name)
+    if key is not None and key.strip():
+        return key
+    write_back = mapping.write_back
+    if write_back is not None and getattr(write_back, source) == name:
+        return None
+    raise RowRejected("missing_key", name)
+
+
+def _transform(rule: FieldRule, value: str, field: str) -> str:
+    """Run the transforms of a rule in order, naming the field in a rejection."""
+    try:
+        for name in rule.transforms:
+            value = transforms.get(name)(value)
+    except RowRejected as error:
+        raise RowRejected(error.reason, field) from None
+    return value

@@ -10,11 +10,8 @@ from yaml.constructor import ConstructorError
 from kit.contracts.crossflow import LoadedFlow, check_flow_graph, check_shared_objects
 from kit.contracts.models import Flow, FlowsFile, MappingFile
 from kit.errors import ContractError
+from kit.mapping import transforms
 
-# Task 3 replaces this set with the transform registry.
-KNOWN_TRANSFORMS: frozenset[str] = frozenset(
-    {"trim", "upper", "lower", "collapse_spaces", "to_number", "to_iso_date"}
-)
 FILE_TRANSPORTS = frozenset({"sftp", "local"})
 
 
@@ -136,7 +133,7 @@ def _check_mapping(flow: Flow, mapping: MappingFile) -> list[str]:
         problems.extend(
             f"{flow.mapping}: fields.{index}.transforms: unknown transform '{transform}'"
             for transform in rule.transforms
-            if transform not in KNOWN_TRANSFORMS
+            if transform not in transforms.names()
         )
     problems.extend(_check_repeated_fields(flow.mapping, mapping))
     source_side = "erp" if flow.direction == "erp_to_hubspot" else "hubspot"
