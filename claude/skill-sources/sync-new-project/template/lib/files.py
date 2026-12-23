@@ -38,6 +38,18 @@ def _local(path: str) -> Path:
     return Path(env("FILE_ROOT", "var")) / path
 
 
+@contextmanager
+def _disk(path: str) -> Iterator[None]:
+    """Turn a disk error of the local exchange folder into a readable one."""
+    try:
+        yield
+    except OSError as error:
+        raise Outage(
+            f"{path} under FILE_ROOT could not be read, written or moved "
+            f"({type(error).__name__}): check the folder and its rights"
+        ) from None
+
+
 def _connect(client: paramiko.SSHClient) -> None:
     """Log in with the known hosts file as the only source of accepted host keys."""
     try:
@@ -132,8 +144,9 @@ def read(path: str) -> bytes:
         UnreadableFile: The file is over 50 MB.
     """
     if not _remote():
-        _check_size(path, _local(path).stat().st_size)
-        return _local(path).read_bytes()
+        with _disk(path):
+            _check_size(path, _local(path).stat().st_size)
+            return _local(path).read_bytes()
     with _sftp() as sftp:
         _check_size(path, sftp.stat(path).st_size or 0)
         with sftp.open(path, "rb") as remote:
@@ -145,9 +158,10 @@ def write(path: str, data: bytes) -> None:
     """Write under a temporary name, then rename, so that no partial file is ever picked up."""
     temporary = f"{path}.tmp"
     if not _remote():
-        _local(path).parent.mkdir(parents=True, exist_ok=True)
-        _local(temporary).write_bytes(data)
-        os.replace(_local(temporary), _local(path))
+        with _disk(path):
+            _local(path).parent.mkdir(parents=True, exist_ok=True)
+            _local(temporary).write_bytes(data)
+            os.replace(_local(temporary), _local(path))
         return
     with _sftp() as sftp:
         with sftp.open(temporary, "wb") as remote:
@@ -168,10 +182,11 @@ def move(path: str, folder: str) -> None:
     name = posixpath.basename(path)
     target = posixpath.join(folder, name)
     if not _remote():
-        _local(folder).mkdir(parents=True, exist_ok=True)
-        if _local(target).exists():
-            target = posixpath.join(folder, _stamped(name))
-        _local(path).rename(_local(target))
+        with _disk(path):
+            _local(folder).mkdir(parents=True, exist_ok=True)
+            if _local(target).exists():
+                target = posixpath.join(folder, _stamped(name))
+            _local(path).rename(_local(target))
         return
     with _sftp() as sftp:
         if not _exists(sftp, folder):

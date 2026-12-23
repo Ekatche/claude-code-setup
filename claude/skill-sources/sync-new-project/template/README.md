@@ -1,0 +1,104 @@
+# client-sync
+
+Synchronization between an ERP exchange folder and HubSpot. One flow is one Python file, one
+mapping is one JSON file, and `lib/` holds the helpers the flows call.
+
+| Path | What it holds |
+|---|---|
+| `flows/companies.py` | ERP file in `incoming/` to HubSpot companies |
+| `flows/deals.py` | HubSpot deals to an ERP file in `outgoing/` |
+| `mappings/*.json` | Source column on the left, HubSpot property on the right |
+| `scheduler.py` | One line per flow with its cron expression |
+| `lib/` | HubSpot, files (local or SFTP), CSV, mapping, settings, cursor |
+
+## A flow file
+
+Read `run()` in `flows/companies.py` from top to bottom: pick the oldest file, read and check it,
+map each row, and in apply mode check the HubSpot account, upsert by key, move the file to
+`processed/`. Then report the refused rows and log one line. Conversions (dates, numbers) are plain
+functions of the flow file.
+
+## Add a flow
+
+1. Copy the closest file of `flows/` and rename `FLOW`, `MAPPING`, `PATTERN` and the converters.
+2. Write its mapping in `mappings/`.
+3. Add its `add_job` line in `scheduler.py`. Write days of the week as names (`mon-fri`): the
+   scheduler counts day 0 as Monday, not Sunday.
+
+## Run one flow on a laptop
+
+```bash
+uv sync
+cp .env.example .env               # fill HUBSPOT_TOKEN and HUBSPOT_PORTAL_ID
+mkdir -p var/incoming
+cp my_export.csv var/incoming/companies.csv
+make run FLOW=companies
+make run FLOW=deals ARGS="--since 2026-01-01T00:00:00Z"
+make check                         # lint, format, types, tests
+```
+
+Source files are CSV in UTF-8, separated by `;` or `,`, at most 50 MB, with a header line.
+
+## Dry run and apply
+
+Nothing is written unless `SYNC_WRITE_MODE=apply`. In a dry run the companies flow sends nothing,
+moves nothing and writes no file: it logs the counts and the first ten refused rows. It does not
+need a HubSpot token. The deals flow reads HubSpot (token needed), writes no file and keeps its
+cursor.
+
+## A refused row
+
+A row without its key, with a value that cannot be converted, or refused by HubSpot is listed in
+`var/rejects/<flow>-<date>.csv` as `ref,reason` (line number or record id). The other rows are sent.
+Nothing replays it: correct the data at the source and the next export writes it.
+
+## When it fails
+
+A command ends with one line, `ERROR <flow>: <message>`, and exit code 1. A traceback means a bug.
+
+| Message about | What it means | What to do | Where to look |
+|---|---|---|---|
+| `environment variable ... is not set` | A setting is missing | Add it to `.env` | `.env.example` |
+| `mappings/...json` | The mapping file is wrong | Fix the named fault | the mapping file |
+| `another account than HUBSPOT_PORTAL_ID` | Token and account id differ | Fix one of them | `.env` |
+| `HubSpot refused the token (401 or 403)` | Token or scopes | Check the private app | HubSpot settings |
+| `HubSpot ... five times` | HubSpot or network outage | Wait: the next run tries again | `docker compose logs` |
+| `SFTP ...` | Connection, login or host key | Check the `SFTP_` variables | `known_hosts` file |
+| `column "..." is missing from the header` | The export changed | Fix the export or the mapping, put the file back in `incoming/` | `var/failed/` |
+| `the file is not UTF-8` / `not valid CSV` | The export is broken | Export it again | `var/failed/` |
+| `no cursor yet` | First run of a HubSpot to file flow | Run once with `--since` | `var/state/` |
+| `line N refused: ...` | One row was not written | Correct it at the source | `var/rejects/` |
+
+A file moved to `failed/` does not stop the scheduler and does not set an exit code: look for
+`ERROR` in the logs.
+
+In Docker: `docker compose -f docker/compose.yaml logs -f scheduler`, and
+`docker compose -f docker/compose.yaml exec scheduler ls var/rejects var/failed`.
+
+## Go live
+
+1. In HubSpot, create a private app with the read and write scopes of companies and deals
+   (`crm.objects.companies.read`, `.write`, and the same for `deals`). Create the unique property
+   named by the key of each mapping (`erp_id` on companies).
+2. Fill `.env` on the server: token, account id, SFTP settings. Keep `SYNC_WRITE_MODE=dry_run`.
+3. SFTP only: put the server host key in a `known_hosts` file, after checking its fingerprint with
+   the server owner. Copy it (and the private key, if any) into the volume:
+   `docker compose -f docker/compose.yaml run --rm -T scheduler sh -c 'cat > var/known_hosts' < known_hosts`
+   The server folders `incoming/` and `outgoing/` must exist.
+4. Dry run on a real file, and read the refused rows:
+   `docker compose -f docker/compose.yaml run --rm scheduler python -m flows.companies`.
+   Without SFTP, copy the file first:
+   `docker compose -f docker/compose.yaml cp export.csv scheduler:/app/var/incoming/companies.csv`
+   (after `make up`, still in dry run).
+5. Set `SYNC_WRITE_MODE=apply`, then run the deals flow once with its start date:
+   `docker compose -f docker/compose.yaml run --rm scheduler python -m flows.deals --since 2026-01-01T00:00:00Z`
+6. `make up`. Flows run at the times set in `scheduler.py` (UTC).
+
+## Known limits
+
+- A row refused by HubSpot stays wrong until the source data is corrected.
+- A write whose answer is lost is sent again by the next run; an upsert by key makes it harmless.
+- Flows never run together: a long flow delays the next one.
+- Nothing warns when a flow stops receiving files.
+- A file is taken as soon as it appears: the sender must upload under another name, then rename.
+- The deals flow goes back five minutes on each run, so the ERP may receive a deal twice.

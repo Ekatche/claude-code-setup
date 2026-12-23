@@ -3,7 +3,10 @@
 import logging
 import os
 import sys
+import time
 from typing import NamedTuple
+
+logger = logging.getLogger(__name__)
 
 
 class SyncError(Exception):
@@ -64,3 +67,14 @@ def setup_logging() -> None:
     for name in ("httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
     logging.getLogger("paramiko").setLevel(logging.CRITICAL)
+
+
+def log_run(flow: str, result: RunResult, started: float) -> None:
+    """Log the one line that sums up a run; `started` comes from `time.monotonic()`."""
+    logger.info(
+        "%s: mode=%s read=%d sent=%d rejected=%d duration=%.1fs",
+        flow,
+        "apply" if apply_mode() else "dry_run",
+        *result,
+        time.monotonic() - started,
+    )
