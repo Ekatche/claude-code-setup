@@ -123,6 +123,67 @@ def test_blank_key_is_rejected_unless_written_back_to_the_source_key(
     assert caught.value.reason == "missing_key"
 
 
+def _with_key_transforms(mapping: MappingFile, *names: str) -> MappingFile:
+    """Return a copy of a mapping whose key runs the named transforms."""
+    key = mapping.key.model_dump() | {"transforms": names}
+    return MappingFile.model_validate(mapping.model_dump() | {"key": key})
+
+
+def test_key_is_stripped_then_transformed_under_both_names() -> None:
+    mapping = _with_key_transforms(M1, "upper")
+
+    record = apply_mapping(mapping, {**ROW, "customer_code": " c001 "}, "erp_to_hubspot")
+
+    assert record.key == "C001"
+    assert record.values["acme_customer_id"] == "C001"
+
+
+def test_key_is_stripped_without_any_transform() -> None:
+    record = apply_mapping(M1, {**ROW, "customer_code": " c001 "}, "erp_to_hubspot")
+
+    assert record.key == "c001"
+
+
+def test_key_transforms_run_in_order_on_the_stripped_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transforms, "_REGISTRY", dict(transforms._REGISTRY))
+    transforms.register("brackets")(lambda value: f"[{value}]")
+    mapping = _with_key_transforms(M1, "brackets", "upper")
+
+    record = apply_mapping(mapping, {**ROW, "customer_code": " c1 "}, "erp_to_hubspot")
+
+    assert record.key == "[C1]"
+
+
+def test_key_emptied_by_a_transform_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transforms, "_REGISTRY", dict(transforms._REGISTRY))
+    transforms.register("blank")(lambda value: " ")
+    mapping = _with_key_transforms(M1, "blank")
+
+    with pytest.raises(RowRejected) as caught:
+        apply_mapping(mapping, ROW, "erp_to_hubspot")
+
+    assert caught.value.reason == "missing_key"
+
+
+def test_blank_key_assigned_by_the_target_skips_the_key_transforms() -> None:
+    mapping = _with_key_transforms(M2, "to_number")
+
+    record = apply_mapping(mapping, {"acme_order_id": "  "}, "hubspot_to_erp")
+
+    assert record.key is None
+
+
+def test_rejection_by_a_key_transform_names_the_target_key_property() -> None:
+    mapping = _with_key_transforms(M1, "to_number")
+
+    with pytest.raises(RowRejected) as caught:
+        apply_mapping(mapping, ROW, "erp_to_hubspot")
+
+    assert caught.value.reason == "invalid_number"
+    assert caught.value.detail == "acme_customer_id"
+    assert "C001" not in str(caught.value)
+
+
 @pytest.mark.parametrize("name", [None, "", "  "])
 def test_empty_required_value_is_rejected(name: str | None) -> None:
     with pytest.raises(RowRejected) as caught:

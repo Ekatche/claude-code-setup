@@ -99,6 +99,14 @@
         "hubspot": {
           "title": "Hubspot",
           "type": "string"
+        },
+        "transforms": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Transforms",
+          "type": "array"
         }
       },
       "required": [

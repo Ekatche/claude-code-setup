@@ -106,6 +106,7 @@ class Key(_Contract):
 
     hubspot: str
     erp: str
+    transforms: tuple[str, ...] = ()
 
 
 class WriteBack(_Contract):

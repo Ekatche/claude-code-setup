@@ -65,6 +65,50 @@ def test_mapping_must_name_its_flow_and_known_transforms(project_copy: Path) -> 
     assert any("another-flow" in p for p in problems)
 
 
+@pytest.mark.parametrize(
+    "rule, expected",
+    [
+        (
+            {"hubspot": "acme_customer_id", "erp": "other_code"},
+            "hubspot field 'acme_customer_id' is the reconciliation key",
+        ),
+        (
+            {"hubspot": "other_property", "erp": "customer_code"},
+            "erp field 'customer_code' is the reconciliation key",
+        ),
+        (
+            {
+                "hubspot": "acme_customer_id",
+                "erp": "customer_code",
+                "transforms": ["trim", "upper"],
+            },
+            "hubspot field 'acme_customer_id' is the reconciliation key",
+        ),
+    ],
+)
+def test_field_rule_on_a_key_property_is_reported(
+    project_copy: Path, rule: dict[str, object], expected: str
+) -> None:
+    path = project_copy / f"mappings/{FIRST}.yaml"
+    edit_yaml(path, lambda m: m["fields"].append({"owner": "erp", **rule}))
+
+    problems = validate_project(project_copy)
+
+    assert f"mappings/{FIRST}.yaml: fields.3: {expected}" in problems
+
+
+def test_key_transforms_must_be_known(project_copy: Path) -> None:
+    path = project_copy / f"mappings/{FIRST}.yaml"
+    edit_yaml(path, lambda m: m["key"].update(transforms=["upper"]))
+    assert validate_project(project_copy) == []
+
+    edit_yaml(path, lambda m: m["key"].update(transforms=["no_such_transform"]))
+
+    assert validate_project(project_copy) == [
+        f"mappings/{FIRST}.yaml: key.transforms: unknown transform 'no_such_transform'"
+    ]
+
+
 def test_default_is_required_when_on_unmapped_is_default(project_copy: Path) -> None:
     path = project_copy / f"mappings/{FIRST}.yaml"
     edit_yaml(path, lambda m: m["fields"][1].update(on_unmapped="default"))

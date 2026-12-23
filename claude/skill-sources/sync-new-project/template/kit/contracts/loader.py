@@ -129,13 +129,9 @@ def _check_mapping(flow: Flow, mapping: MappingFile) -> list[str]:
         problems.append(
             f"{flow.mapping}: flow: names '{mapping.flow}' but is referenced by '{flow.id}'"
         )
-    for index, rule in enumerate(mapping.fields):
-        problems.extend(
-            f"{flow.mapping}: fields.{index}.transforms: unknown transform '{transform}'"
-            for transform in rule.transforms
-            if transform not in transforms.names()
-        )
+    problems.extend(_check_transform_names(flow.mapping, mapping))
     problems.extend(_check_repeated_fields(flow.mapping, mapping))
+    problems.extend(_check_key_fields(flow.mapping, mapping))
     source_side = "erp" if flow.direction == "erp_to_hubspot" else "hubspot"
     writes_source = mapping.write_back and getattr(mapping.write_back, source_side)
     read_only = flow.source.transport in FILE_TRANSPORTS and flow.write_back_target is None
@@ -145,6 +141,31 @@ def _check_mapping(flow: Flow, mapping: MappingFile) -> list[str]:
             "is read-only, set write_back_target in flows.yaml"
         )
     return problems
+
+
+def _check_transform_names(name: str, mapping: MappingFile) -> list[str]:
+    """Check that the key and the field rules only name registered transforms."""
+    used = [("key", mapping.key.transforms)]
+    used += [(f"fields.{index}", rule.transforms) for index, rule in enumerate(mapping.fields)]
+    return [
+        f"{name}: {where}.transforms: unknown transform '{transform}'"
+        for where, names in used
+        for transform in names
+        if transform not in transforms.names()
+    ]
+
+
+def _check_key_fields(name: str, mapping: MappingFile) -> list[str]:
+    """Check that no field rule names a key property, which only the key may fill."""
+    return [
+        f"{name}: fields.{index}: {side} field '{field}' is the reconciliation key"
+        for index, rule in enumerate(mapping.fields)
+        for side, field, key in (
+            ("hubspot", rule.hubspot, mapping.key.hubspot),
+            ("erp", rule.erp, mapping.key.erp),
+        )
+        if field == key
+    ]
 
 
 def _check_repeated_fields(name: str, mapping: MappingFile) -> list[str]:
