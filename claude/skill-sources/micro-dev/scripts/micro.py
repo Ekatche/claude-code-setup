@@ -110,11 +110,20 @@ def branch_tree(branch: str, folder: str) -> dict[str, str] | None:
     return {path: details.split()[2] for details, path in rows}
 
 
+def hash_files(keys: list[str], top: str) -> dict[str, str]:
+    """Blob id of each file of `keys`, paths from the folder `top`. A file git cannot hash gets an empty id."""
+    ids = (git("-C", top, "hash-object", "--stdin-paths", stdin="".join(f"{key}\n" for key in keys)) or "").split()
+    if len(ids) == len(keys):
+        return dict(zip(keys, ids))
+    # One unreadable file, or a line break in one name, fails the whole call: ask again file by file.
+    return {key: (git("-C", top, "hash-object", "--", key) or "").strip() for key in keys}
+
+
 def disk_blobs(folder: pathlib.Path, prefix: str) -> dict[str, str | None]:
     """Blob id of each file of a month, by path from the repository root.
 
     None: git ignores the file, it does not block. Empty: it blocks, because it is a
-    link or another non-regular file, or because git could not hash the month.
+    link or another non-regular file, or because git could not hash it.
     A plan or a log never counts as ignored, because nothing else keeps a copy of it.
     """
     status = git("status", "--porcelain", "-z", "-uall", "--no-renames", "--ignored", "--", str(folder)) or ""
@@ -124,21 +133,20 @@ def disk_blobs(folder: pathlib.Path, prefix: str) -> dict[str, str | None]:
     keys = [prefix + path.as_posix() for path in files]
     needed = [key for key in keys if key in records or key not in ignored]
     regular = {prefix + path.as_posix() for path in files if path.is_file() and not path.is_symlink()}
-    hashable = [key for key in needed if key in regular]  # one link would fail the call for the whole month
+    hashable = [key for key in needed if key in regular]
     top = "../" * prefix.count("/") or "."  # the keys start at the repository root
-    ids = (git("-C", top, "hash-object", "--stdin-paths", stdin="".join(f"{key}\n" for key in hashable)) or "").split()
-    hashed = dict(zip(hashable, ids)) if len(ids) == len(hashable) else {}
-    return dict.fromkeys(keys) | dict.fromkeys(needed, "") | hashed
+    return dict.fromkeys(keys) | dict.fromkeys(needed, "") | hash_files(hashable, top)
 
 
 def blockers(item: pathlib.Path, tree: dict[str, str], blobs: dict[str, str | None]) -> list[str]:
     """Reasons a plan folder or a daily log stays, [] when it can go. `blobs` holds its files only."""
-    reasons: list[str] = []
-    if not blobs or any(blob is not None and tree.get(key) != blob for key, blob in blobs.items()):
-        reasons.append("not in the default branch")
+    held = all(blob is None or tree.get(key) == blob for key, blob in blobs.items())
+    if item.is_symlink() or not blobs or not held:
+        # The status is not read here: the plan may be unreadable, or a link to a file outside the project.
+        return ["not in the default branch"]
     if item.is_dir() and (status := parse_plan(item / "PLAN.md").status) != "done":
-        reasons.append(f"status is {status}")
-    return reasons
+        return [f"status is {status}"]
+    return []
 
 
 def review_month(folder: pathlib.Path, branch: str | None, prefix: str) -> list[pathlib.Path]:

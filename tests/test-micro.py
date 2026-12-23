@@ -329,6 +329,47 @@ def case_compact_keeps_what_the_default_branch_does_not_hold():
     assert not micro.is_old("2026-13", date(2027, 6, 1)) and not micro.is_old("notes", date(2027, 6, 1))
 
 
+def case_compact_blocks_only_the_plan_git_cannot_hash():
+    old, card = month(-3), (("x.py",), "a change", "a reason", "nothing")
+    A, B, C, D = "20260901-unreadable-file", "20260902-unreadable-plan", "20260903-newline", "20260904-plain"
+    with world() as app:
+        paths = [plan(app, f"archive/{old}", slug, card=card) for slug in (A, B, C, D)]
+        paths[2].with_name("two\nlines.md").write_text("committed\n", encoding="utf-8")
+        commit_all(app)
+        locked = paths[0].with_name("notes.md")
+        locked.write_text("not committed\n", encoding="utf-8")
+        locked.chmod(0)
+        out = run(app, "compact").stdout
+        assert f"keep    {old}/{A}: not in the default branch\n" in out
+        assert all(f"compact {old}/{slug}\n" in out for slug in (B, C, D)) and out.endswith("ready: 3\n")
+        if os.geteuid():  # root reads every file
+            paths[1].chmod(0)
+            out = run(app, "compact").stdout
+            assert f"keep    {old}/{B}: not in the default branch\n" in out and out.endswith("ready: 2\n")
+
+
+def case_compact_keeps_an_ignored_link_to_a_plan():
+    old, card = month(-3), (("x.py",), "a change", "a reason", "nothing")
+    A, B, LINK = "20260901-first", "20260902-second", "20260900-link"
+    with world() as app, tempfile.TemporaryDirectory() as tmp:
+        outside = pathlib.Path(tmp)
+        plan(outside, "", LINK, card=card)
+        before = tree(outside)
+        (app / ".gitignore").write_text(f"{LINK}\n", encoding="utf-8")
+        for slug in (A, B):
+            plan(app, f"archive/{old}", slug, card=card)
+        commit_all(app)
+        archive = app / "docs" / "micro" / "archive"
+        link = archive / old / LINK
+        link.symlink_to(outside / "docs" / "micro" / LINK)
+        done = run(app, "compact", "--apply")
+        assert done.returncode == 0, done.stderr
+        assert f"keep    {old}/{LINK}: not in the default branch\n" in done.stdout and done.stdout.endswith("ready: 2\n")
+        assert link.is_symlink() and tree(outside) == before
+        assert [path.name for path in (archive / old).iterdir()] == [LINK]
+        assert LINK not in (archive / f"{old}.md").read_text(encoding="utf-8")
+
+
 def main() -> int:
     cases = [value for name, value in sorted(globals().items()) if name.startswith("case_")]
     failed = 0
