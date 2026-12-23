@@ -1,6 +1,6 @@
 ---
 name: sync-new-project
-description: Use when starting, scaffolding, or bootstrapping a new HubSpot ↔ ERP synchronization project (CSV/SFTP, Python) — créer ou démarrer un nouveau projet de synchro HubSpot. Portable across Claude Code and Antigravity (agy).
+description: Use when starting, scaffolding, or bootstrapping a new HubSpot synchronization project in Python (files/SFTP/FTP, REST/SOAP/GraphQL API, SQL database, data warehouse) — créer ou démarrer un nouveau projet de synchro HubSpot. Portable across Claude Code and Antigravity (agy).
 allowed-tools:
   - Read
   - Write
@@ -12,7 +12,7 @@ allowed-tools:
 
 # Sync New Project — Gabarit de synchro HubSpot ↔ ERP
 
-Crée un projet de synchronisation HubSpot ↔ ERP prêt à tourner à partir du gabarit versionné via `scripts/scaffold.py`. Le gabarit produit une architecture **plate et lisible** (`flows/to_hubspot/`, `flows/from_hubspot/`, `mappings/<direction>/*.json`, `lib/`, `scheduler.py`, `docker/`, `Makefile`), jamais un moteur générique ni un projet recréé de zéro.
+Crée un projet de synchronisation HubSpot ↔ système externe (ERP, SaaS, base de données SQL ou data warehouse) prêt à tourner via `scripts/scaffold.py`. Le gabarit produit une architecture **plate et lisible** (`flows/to_hubspot/`, `flows/from_hubspot/`, `mappings/<direction>/*.json`, `lib/`, `scheduler.py`, `docker/`, `Makefile`), jamais un moteur générique ni un projet recréé de zéro — il suffit ensuite d'adapter le connecteur externe.
 
 ## Quand ne pas l'utiliser
 
@@ -64,7 +64,21 @@ mkdir -p var/incoming && cp tests/fixtures/companies_sample.csv var/incoming/com
 uv run python -m flows.to_hubspot.companies
 ```
 
-### 5. Passer la main à l'utilisateur
+### 5. Adapter le connecteur externe (après scaffold)
+
+Partir toujours du projet généré par `scripts/scaffold.py`, puis n'adapter que la brique de connexion au système externe :
+
+| Type de connexion | Adaptation dans le projet généré |
+|---|---|
+| **Fichiers (SFTP / FTP / local CSV, XML)** | Prêt à l'emploi via `lib/files.py` et `lib/csvfile.py` (ajouter un parser XML dans `lib/` si besoin). |
+| **API (REST, SOAP, GraphQL)** | Ajouter `lib/<systeme>.py` à côté de `lib/hubspot.py` (auth OAuth 2.0 / clé API, `httpx`, timeouts, retry backoff `429`/`5xx`, pagination incrémentale) ; réutiliser `lib/state.py` (`read_cursor`/`write_cursor`) dans `flows/to_hubspot/` ; aplatir le JSON/XML en `dict[str, str]` avant `to_hubspot()` ; retirer `lib/files.py` et `paramiko` s'il n'y a aucun échange fichier. |
+| **Base de données SQL (Postgres, MySQL, SQL Server, Oracle)** | Ajouter `lib/db.py` (requêtes paramétrées uniquement, timeouts explicites, lecture incrémentale par `updated_at`/curseur via `lib/state.py`) ; retirer `lib/files.py` et `paramiko` si inutiles. |
+| **Data warehouse (BigQuery, Snowflake, Redshift, DuckDB…)** | Ajouter `lib/warehouse.py` (extraction incrémentale par watermark via `lib/state.py` ou vues/tables dédiées, écriture par lots, maîtrise du coût de scan) ; retirer `lib/files.py` et `paramiko` si inutiles. |
+| **Webhooks / temps réel / multi-workers** | Le gabarit (`scheduler.py` mono-thread + curseur JSON) cible le **polling planifié**. Si le besoin impose des webhooks temps réel concurrents, le signaler dès le départ : ajouter un récepteur HTTP (ex. FastAPI/Starlette) et remplacer `lib/state.py` par un stockage partagé (Postgres pour verrous distribués et déduplication d'événements). |
+
+Dans tous les cas où `lib/files.py` est retiré, conserver `lib/csvfile.py` (utilisé par `write_rejects`), retirer `paramiko` / `types-paramiko` de `pyproject.toml`, puis lancer `uv lock && make check`.
+
+### 6. Passer la main à l'utilisateur
 
 Rapporter le chemin créé, le résultat de `make check` (et du dry-run s'il a été exécuté), puis renvoyer vers le `README.md` du projet : renseigner `.env` depuis `.env.example` (`HUBSPOT_TOKEN`, `HUBSPOT_PORTAL_ID`) en gardant `SYNC_WRITE_MODE=dry_run`, puis adapter `flows/` et `mappings/`. **Ne jamais committer automatiquement.**
 

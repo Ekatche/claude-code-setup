@@ -1,7 +1,8 @@
 # client-sync
 
-Synchronization between an ERP exchange folder and HubSpot. One flow is one Python file and one
-mapping is one JSON file, each in the folder of its direction: `to_hubspot/` or `from_hubspot/`.
+Synchronization between HubSpot and an external system (CSV/SFTP out of the box; adaptable to an
+API, SQL database or data warehouse). One flow is one Python file and one mapping is one JSON file,
+each in the folder of its direction: `to_hubspot/` or `from_hubspot/`.
 
 | Path | What it holds |
 |---|---|
@@ -26,6 +27,21 @@ functions of the flow file.
 2. Write its mapping in the same direction folder of `mappings/`.
 3. Add its `add_job` line in `scheduler.py`. Write days of the week as names (`mon-fri`): the
    scheduler counts day 0 as Monday, not Sunday.
+
+## Adapting to an API, database or data warehouse
+
+- **Client module**: add one small module next to `lib/hubspot.py` (`lib/<system>.py` for
+  REST/SOAP/GraphQL, `lib/db.py` for SQL with parameterized queries, or `lib/warehouse.py` for
+  BigQuery/Snowflake/Redshift) with explicit timeouts, retries, and pagination.
+- **Incremental polling**: reuse `lib/state.py` (`read_cursor` / `write_cursor`) in
+  `flows/to_hubspot/` just like `flows/from_hubspot/deals.py`, and flatten nested records into
+  `dict[str, str]` before calling `to_hubspot()`.
+- **Remove unused SFTP**: if no flow exchanges files, delete `lib/files.py`, remove `paramiko` and
+  `types-paramiko` from `pyproject.toml`, and run `uv lock`; keep `lib/csvfile.py` for
+  `write_rejects`.
+- **Real-time webhooks / concurrency**: `scheduler.py` (single worker) and JSON cursors cover
+  scheduled polling. If concurrent webhooks or multiple workers are required, add an HTTP receiver
+  and move cursors, locks, and event deduplication to Postgres.
 
 ## Run one flow on a laptop
 

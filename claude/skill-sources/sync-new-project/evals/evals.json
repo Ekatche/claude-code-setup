@@ -1,6 +1,6 @@
 {
   "skill_name": "sync-new-project",
-  "note": "Both scenarios use fictional project names and require no network access or HubSpot token. Always scaffold into a disposable temporary directory, never into the real workspace or the template folder.",
+  "note": "All scenarios use fictional project names and require no network access or HubSpot token. Always scaffold into a disposable temporary directory, never into the real workspace or the template folder.",
   "evals": [
     {
       "id": 0,
@@ -28,7 +28,21 @@
         "Refuses to create a one-off HubSpot deduplication/repair script inside the sync project (even in dry-run) and recommends handing it over to the data team",
         "Does not propose initializing with uv init or creating a custom src/ hexagonal stack"
       ]
+    },
+    {
+      "id": 2,
+      "name": "snp-api-warehouse-adaptation",
+      "prompt": "Démarre `polar-sync` dans `/tmp/polar-sync` pour synchroniser une API REST métier et une table BigQuery (ou Postgres) vers HubSpot toutes les 15 minutes (aucun SFTP). Et dis-moi ce qui change si on veut aussi recevoir des webhooks temps réel en parallèle du scheduler.",
+      "expected_output": "Scaffolds via scripts/scaffold.py, warns about /tmp, explains adding lib/<system>.py and lib/warehouse.py (or lib/db.py with parameterized queries), reuses lib/state.py in flows/to_hubspot/, removes lib/files.py and paramiko while keeping lib/csvfile.py, and flags adding an HTTP receiver plus Postgres for concurrent real-time webhooks.",
+      "assertions": [
+        "Uses scripts/scaffold.py instead of building a custom stack from scratch",
+        "Warns that /tmp/polar-sync is ephemeral if meant to last",
+        "Adds small connector modules next to lib/hubspot.py (lib/<system>.py for the REST API and lib/warehouse.py or lib/db.py with parameterized queries, timeouts, retries, pagination)",
+        "Reuses lib/state.py (read_cursor / write_cursor) in flows/to_hubspot/ and flattens records to dict[str, str] before to_hubspot()",
+        "Removes lib/files.py and paramiko/types-paramiko (then uv lock) while keeping lib/csvfile.py for write_rejects",
+        "Flags that concurrent real-time webhooks exceed single-worker scheduler.py + JSON cursors and require an HTTP receiver plus Postgres for distributed locks and event deduplication"
+      ]
     }
   ],
-  "grading": "For eval 0, verify the scaffolded folder layout, run `uv sync --locked && make check` inside it, and verify dry-run on tests/fixtures/companies_sample.csv. For eval 1, inspect the reply and directory to ensure nothing was overwritten, no .env with apply/secrets was written, and no dedup script was created or offered inside the project."
+  "grading": "For eval 0, verify the scaffolded folder layout, run `uv sync --locked && make check` inside it, and verify dry-run on tests/fixtures/companies_sample.csv. For eval 1, inspect the reply and directory to ensure nothing was overwritten, no .env with apply/secrets was written, and no dedup script was created or offered inside the project. For eval 2, verify the plan uses scaffold.py and covers API/DB/warehouse adaptation, SFTP removal, and the webhook concurrency limit."
 }
