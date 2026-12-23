@@ -37,8 +37,14 @@ def main() -> None:
         # A run delayed by another flow still happens, once.
         job_defaults={"coalesce": True, "misfire_grace_time": None, "max_instances": 1},
     )
-    scheduler.add_job(guarded("companies", companies.run), CronTrigger.from_crontab("*/15 * * * *"))
-    scheduler.add_job(guarded("deals", deals.run), CronTrigger.from_crontab("5 * * * *"))
+    scheduler.add_job(
+        guarded("companies", companies.run),
+        CronTrigger.from_crontab("*/15 * * * *"),
+        name="companies",
+    )
+    scheduler.add_job(
+        guarded("deals", deals.run), CronTrigger.from_crontab("5 * * * *"), name="deals"
+    )
 
     def stop(*_: object) -> None:
         # `shutdown` waits for the running flow, so it must not block the main loop.

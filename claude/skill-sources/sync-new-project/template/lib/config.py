@@ -36,12 +36,7 @@ class RunResult(NamedTuple):
 def env(name: str, default: str | None = None) -> str:
     """Return an environment variable; an empty value counts as not set.
 
-    Args:
-        name: Variable name.
-        default: Value used when the variable is not set.
-
-    Raises:
-        ConfigError: The variable is not set and there is no default.
+    Without a value and without a `default`, it is a `ConfigError` naming the variable.
     """
     value = os.environ.get(name) or default
     if value is None:

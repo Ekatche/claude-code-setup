@@ -52,7 +52,7 @@ lib/mapping.py         load a mapping, apply it to one row
 lib/config.py          environment variables, logging
 lib/state.py           the cursor of a HubSpot -> ERP flow, one small JSON file
 scheduler.py           one line per flow and its frequency
-tests/                 eighteen tests
+tests/                 twenty tests
 docker/                one container, one volume
 ```
 
@@ -76,8 +76,12 @@ functions named in the flow file, where the reader sees them.
 - File to HubSpot: one file per run, the oldest first. All its rows are upserted by key, so a
   rerun is harmless. On success the file moves to `processed/`. On an outage it stays and the next
   run takes it again. A file that cannot be read (encoding, header, over 50 MB) moves to `failed/`.
-- A file of which HubSpot refuses every row moves to `failed/` and the run ends in error: the
-  fault is in the mapping or in a HubSpot property, not in one row.
+- A file of which every row is refused, by the mapping or by HubSpot, moves to `failed/` and the
+  run ends in error: the fault is in the export, the mapping or a HubSpot property, not in one row.
+- A file that changed while its rows were being sent is not moved: the next run takes it again.
+- A line with more or fewer fields than the header makes the whole file unreadable.
+- A converter named in a flow file must name a column of the mapping, or the flow stops.
+- A date sent to the ERP is the day in the time zone named in the flow file.
 - A refused row goes to a rejects CSV (line number and reason, no value). Nothing replays it: the
   data is corrected at the source and the next export writes it.
 - HubSpot to file: records modified since the stored cursor are written to one file. The cursor
@@ -107,9 +111,9 @@ functions named in the flow file, where the reader sees them.
 
 ### Budget, enforced by a test
 
-- Python outside `tests/`: at most 1,100 lines, docstrings included. No file over 200 lines.
-  (First set at 900; raised when the build measured 1,041 lines, of which 731 are code: the rest
-  is docstrings and the readable error sentences.)
+- Python outside `tests/`: at most 1,150 lines, docstrings included. No file over 200 lines.
+  (First set at 900. The build measured 1,041 lines, of which 731 are code; the guards asked by
+  the final review brought it to about 1,100. The rest is docstrings and readable error sentences.)
 - `tests/`: at most 350 lines.
 
 ### Tests

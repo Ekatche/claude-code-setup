@@ -5,7 +5,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from lib.config import ConfigError, env
+from lib.config import ConfigError, SyncError, env
 
 
 def _path(flow: str) -> Path:
@@ -13,11 +13,7 @@ def _path(flow: str) -> Path:
 
 
 def read_cursor(flow: str) -> datetime | None:
-    """Give the date up to which a flow has exported, or `None` on its first run.
-
-    Raises:
-        ConfigError: The cursor file is damaged.
-    """
+    """Give the date up to which a flow has exported, or `None` on its first run."""
     path = _path(flow)
     if not path.exists():
         return None
@@ -32,7 +28,13 @@ def read_cursor(flow: str) -> datetime | None:
 def write_cursor(flow: str, at: datetime) -> None:
     """Store the cursor, written under a temporary name then renamed."""
     path = _path(flow)
-    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"modified_since": at.isoformat()}))
-    os.replace(temporary, path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps({"modified_since": at.isoformat()}))
+        os.replace(temporary, path)
+    except OSError as error:
+        raise SyncError(
+            f"the cursor of {flow} cannot be written in {path.parent} ({type(error).__name__}): "
+            "check STATE_DIR and the disk; until then each run exports the same records again"
+        ) from None

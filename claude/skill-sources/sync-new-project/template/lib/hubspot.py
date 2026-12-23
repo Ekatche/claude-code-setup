@@ -34,11 +34,7 @@ def client() -> httpx.Client:
 
 
 def check_portal(api: httpx.Client, sleep: Sleep = time.sleep) -> None:
-    """Refuse to work on another account than `HUBSPOT_PORTAL_ID`.
-
-    Raises:
-        ConfigError: The token belongs to another account, or the account cannot be read.
-    """
+    """Refuse to work on another account than `HUBSPOT_PORTAL_ID`, or on one that cannot be read."""
     expected = env("HUBSPOT_PORTAL_ID").strip()
     response = send(api, "GET", f"/account-info/{_VERSION}/details", None, sleep)
     if not response.is_success:
@@ -111,17 +107,10 @@ def upsert(
     records: Sequence[Record],
     sleep: Sleep = time.sleep,
 ) -> list[tuple[int, str]]:
-    """Create or update records by `id_property`, 100 at a time.
+    """Create or update records by the unique property `id_property`, 100 at a time.
 
-    Args:
-        api: Client from `client()`.
-        object_name: HubSpot object, such as `companies`.
-        id_property: Unique property used as key.
-        records: Line number and properties of each row, key included.
-        sleep: Waits the given number of seconds.
-
-    Returns:
-        Line number and reason of each refused row.
+    `records` holds the line number and the properties of each row, key included. The answer is
+    the line number and the reason of each refused row.
     """
     refused: list[tuple[int, str]] = []
     for start in range(0, len(records), _BATCH_SIZE):

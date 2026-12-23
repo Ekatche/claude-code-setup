@@ -18,7 +18,7 @@ from lib.config import (
     setup_logging,
 )
 from lib.csvfile import read_rows, write_rejects
-from lib.mapping import load_mapping, to_hubspot
+from lib.mapping import Mapping, load_mapping, to_hubspot
 
 FLOW = "companies"
 MAPPING = "mappings/companies.json"
@@ -26,14 +26,18 @@ PATTERN = "incoming/companies*.csv"
 
 logger = logging.getLogger(__name__)
 
+Record = tuple[int, dict[str, str]]
+Reject = tuple[int, str]
+
 
 def number(value: str) -> str:
-    """Rewrite `1 200,50` as `1200.50`."""
+    """Rewrite a French number, `1 200,50`, as `1200.50`: a comma is always the decimal sign."""
     cleaned = "".join(value.split()).replace(",", ".")
     float(cleaned)  # raises ValueError when it is not a number
     return cleaned
 
 
+# Source column to the function that rewrites its value.
 CONVERT = {"ca_annuel": number}
 
 
@@ -45,7 +49,32 @@ def _set_aside(path: str, error: UnreadableFile) -> UnreadableFile:
     else:
         outcome = "dry run: the file was left in place"
     where = "" if path in str(error) else f"{path}: "
-    return UnreadableFile(f"{where}{error}; expected columns are in {MAPPING}; {outcome}")
+    return UnreadableFile(f"{where}{error}; {outcome}")
+
+
+def _put_away(path: str, data: bytes, folder: str) -> str:
+    """Move the file in apply mode, unless the ERP changed it during the run; say what was done."""
+    if not apply_mode():
+        return "dry run: the file was left in place"
+    if files.read(path) != data:
+        outcome = "the file changed during the run: it stays in place, the next run takes it again"
+        logger.warning("%s: %s", FLOW, outcome)
+        return outcome
+    files.move(path, folder)
+    return f"the file was moved to {folder}/"
+
+
+def _map(
+    rows: list[tuple[int, dict[str, str]]], mapping: Mapping
+) -> tuple[list[Record], list[Reject]]:
+    """Turn the rows into HubSpot records; a row that cannot be mapped is refused with its line."""
+    records, rejects = [], []
+    for line, row in rows:
+        try:
+            records.append((line, to_hubspot(row, mapping, CONVERT)))
+        except ValueError as error:
+            rejects.append((line, str(error)))
+    return records, rejects
 
 
 def _report_rejects(rejects: list[tuple[int, str]]) -> None:
@@ -59,43 +88,39 @@ def _report_rejects(rejects: list[tuple[int, str]]) -> None:
 
 
 def run(client: httpx.Client | None = None) -> RunResult:
-    """Take the oldest file, check it, map it, send it, and report."""
+    """Take the oldest file, check it, map it, send it, put it away and report."""
     started = time.monotonic()
-    mapping = load_mapping(MAPPING)
+    mapping = load_mapping(MAPPING, converted=CONVERT)
     path = files.oldest(PATTERN)
     if path is None:
         logger.info("%s: no file matches %s", FLOW, PATTERN)
         return RunResult(0, 0, 0)
     logger.info("%s: reading %s", FLOW, path)
     try:
-        rows = list(read_rows(files.read(path), {mapping.key_source, *mapping.fields}))
+        data = files.read(path)
+        rows = list(read_rows(data, {mapping.key_source, *mapping.fields}))
     except UnreadableFile as error:
         raise _set_aside(path, error) from None
-    records, rejects, sent, folder = [], [], 0, "processed"
-    for line, row in rows:
-        try:
-            records.append((line, to_hubspot(row, mapping, CONVERT)))
-        except ValueError as error:
-            rejects.append((line, str(error)))
-    if apply_mode():
-        try:
+    records, rejects = _map(rows, mapping)
+    sent = 0
+    try:
+        if apply_mode():
             with client or hubspot.client() as api:
                 hubspot.check_portal(api)
                 refused = hubspot.upsert(api, mapping.object, mapping.key_hubspot, records)
-            if records and len(refused) == len(records):
-                folder = "failed"  # a fault of the mapping or of HubSpot, not of one row
-            files.move(path, folder)
-        except Outage as error:
-            raise Outage(f"{error}; {path} stays in place, the next run takes it again") from None
-        sent = len(records) - len(refused)
-        rejects += refused
-    _report_rejects(rejects)
+            sent = len(records) - len(refused)
+            rejects += refused
+        _report_rejects(rejects)
+        nothing_passed = bool(rows) and len(rejects) == len(rows)
+        outcome = _put_away(path, data, "failed" if nothing_passed else "processed")
+    except Outage as error:
+        raise Outage(f"{error}; {path} stays in place, the next run takes it again") from None
     result = RunResult(len(rows), sent, len(rejects))
     log_run(FLOW, result, started)
-    if folder == "failed":
+    if nothing_passed:
         raise SyncError(
-            f"HubSpot refused every row of {path}: read the reasons in the rejects file, then "
-            f"check {MAPPING} and the properties in HubSpot; the file was moved to failed/"
+            f"every row of {path} was refused: read the reasons, then check the export, "
+            f"{MAPPING} and the properties in HubSpot; {outcome}"
         )
     return result
 

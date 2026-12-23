@@ -10,6 +10,7 @@ import pytest
 
 from flows import companies, deals
 from lib.config import ConfigError, Outage, RunResult, SyncError, UnreadableFile
+from lib.csvfile import read_rows
 from lib.state import read_cursor, write_cursor
 
 SAMPLE = Path(__file__).parent / "fixtures" / "companies_sample.csv"
@@ -52,7 +53,7 @@ def _written(request: httpx.Request) -> httpx.Response:
 
 
 def _one_deal(request: httpx.Request) -> httpx.Response:
-    properties = {"hs_object_id": "7", "dealname": "=Roof", "closedate": "2026-02-03T00:00:00Z"}
+    properties = {"hs_object_id": "7", "dealname": "=Roof", "closedate": "2026-02-02T23:00:00Z"}
     return httpx.Response(
         200, json={"total": 1, "results": [{"id": "7", "properties": properties}]}
     )
@@ -109,11 +110,32 @@ def test_a_file_refused_entirely_goes_to_failed(
     monkeypatch.setenv("SYNC_WRITE_MODE", "apply")
     _incoming(tmp_path)
     refuse = _api(lambda request: httpx.Response(400, json={"category": "VALIDATION_ERROR"}), [])
-    with pytest.raises(SyncError, match="refused every row.*moved to failed/"):
+    with pytest.raises(SyncError, match="every row of .* was refused.*moved to failed/"):
         companies.run(refuse)
     assert (tmp_path / "failed" / "companies.csv").exists()
     [rejects] = (tmp_path / "rejects").iterdir()
     assert len(rejects.read_text().splitlines()) == 4  # the header and the three rows
+
+
+def test_a_file_changed_during_the_send_stays_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SYNC_WRITE_MODE", "apply")
+    path = _incoming(tmp_path)
+
+    def replaced_meanwhile(request: httpx.Request) -> httpx.Response:
+        path.write_text("code_client;raison_sociale;ville;ca_annuel\nC999;New;Lille;1\n")
+        return _written(request)
+
+    companies.run(_api(replaced_meanwhile, []))
+    assert "C999" in path.read_text()
+    assert not (tmp_path / "processed").exists()
+
+
+def test_a_line_with_fewer_fields_makes_the_file_unreadable() -> None:
+    cut_in_two = b"code_client;raison_sociale;ville\nC001;Acme\nSA;Lyon\n"
+    with pytest.raises(UnreadableFile, match="line 2 has fewer fields than the header"):
+        list(read_rows(cut_in_two, {"code_client"}))
 
 
 def test_the_oldest_file_is_taken_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -5,6 +5,7 @@ import logging
 import sys
 import time
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -31,9 +32,17 @@ OVERLAP = timedelta(minutes=5)
 logger = logging.getLogger(__name__)
 
 
+# HubSpot stores a date in UTC; the ERP reads the day in this zone.
+TIMEZONE = ZoneInfo("Europe/Paris")
+
+
 def day(value: str) -> str:
-    """Keep the date of `2026-01-31T00:00:00Z`."""
-    return value[:10]
+    """Give the local day of a HubSpot date: `2026-01-30T23:00:00Z` is 2026-01-31 in Paris."""
+    return datetime.fromisoformat(value).astimezone(TIMEZONE).date().isoformat() if value else ""
+
+
+# Source column to the function that rewrites its value.
+CONVERT = {"date_cloture": day}
 
 
 def _rows(
@@ -43,7 +52,8 @@ def _rows(
     rows, rejects = [], []
     for properties in records:
         row = to_source(properties, mapping)
-        row["date_cloture"] = day(row["date_cloture"])
+        for column, convert in CONVERT.items():
+            row[column] = convert(row[column])
         if row[mapping.key_source]:
             rows.append(row)
         else:
@@ -55,7 +65,7 @@ def _rows(
 def run(since: datetime | None = None, client: httpx.Client | None = None) -> RunResult:
     """Read the modified deals, write the file, then move the cursor."""
     started = time.monotonic()
-    mapping = load_mapping(MAPPING)
+    mapping = load_mapping(MAPPING, converted=CONVERT)
     since = since or read_cursor(FLOW)
     if since is None:
         raise ConfigError("no cursor yet for deals: run once with --since 2026-01-01T00:00:00Z")
@@ -72,7 +82,9 @@ def run(since: datetime | None = None, client: httpx.Client | None = None) -> Ru
                 path = f"outgoing/deals-{now:%Y%m%d-%H%M%S}.csv"
                 files.write(path, write_rows(columns, rows))
                 logger.info("%s: wrote %s", FLOW, path)
-            write_rejects(env("REJECTS_DIR", "var/rejects"), FLOW, rejects)
+            refused = write_rejects(env("REJECTS_DIR", "var/rejects"), FLOW, rejects)
+            if refused:
+                logger.warning("%s: %d deals refused, listed in %s", FLOW, len(rejects), refused)
             write_cursor(FLOW, now - OVERLAP)
     except Outage as error:
         raise Outage(

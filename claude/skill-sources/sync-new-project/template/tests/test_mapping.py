@@ -41,3 +41,5 @@ def test_a_mapping_with_a_wrong_shape_fails_when_loaded(tmp_path: Path) -> None:
         path.write_text(json.dumps(content))
         with pytest.raises(ConfigError, match="wrong.json"):
             load_mapping(str(path))
+    with pytest.raises(ConfigError, match='does not list column "renamed"'):
+        load_mapping("mappings/companies.json", converted=["renamed"])

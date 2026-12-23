@@ -1,7 +1,7 @@
 """Mapping files: which source column goes to which HubSpot property. No I/O besides loading."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from collections.abc import Mapping as ReadOnly
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,11 +46,11 @@ def _fault(data: Any) -> str | None:
     return None
 
 
-def load_mapping(path: str) -> Mapping:
-    """Read and check a mapping file.
+def load_mapping(path: str, converted: Collection[str] = ()) -> Mapping:
+    """Read and check a mapping file; `converted` names the columns the flow file converts.
 
-    Raises:
-        ConfigError: The file is missing, is not JSON or has another shape.
+    Raises `ConfigError` when the file is missing, is not JSON, has another shape, or no longer
+    lists a converted column.
     """
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=_unique)
@@ -62,6 +62,11 @@ def load_mapping(path: str) -> Mapping:
     if fault:
         raise ConfigError(f"{path}: {fault}; fix the file")
     key = data["key"]
+    for column in sorted(set(converted) - {key["source"], *data["fields"]}):
+        raise ConfigError(
+            f'{path} does not list column "{column}", which the flow file converts: use the '
+            "same column name in both"
+        )
     return Mapping(data["object"], key["source"], key["hubspot"], data["fields"])
 
 
@@ -72,14 +77,9 @@ def to_hubspot(
 ) -> dict[str, str]:
     """Turn a source row into HubSpot properties, key included. Empty values are left out.
 
-    Args:
-        row: Column name to text.
-        mapping: Columns to take.
-        convert: Source column name to the function that rewrites its value.
-
-    Raises:
-        ValueError: A column is missing, the key is empty or a value cannot be converted.
-            The message never holds a value.
+    `convert` gives, for a source column, the function that rewrites its value. Raises
+    `ValueError` when a column is missing, the key is empty or a value cannot be converted;
+    the message never holds a value.
     """
     for column in (mapping.key_source, *mapping.fields):
         if column not in row:

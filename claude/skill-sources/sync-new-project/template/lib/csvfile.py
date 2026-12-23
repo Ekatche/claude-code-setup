@@ -4,10 +4,9 @@ import csv
 import io
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from datetime import datetime
-from itertools import zip_longest
 from pathlib import Path
 
-from lib.config import UnreadableFile
+from lib.config import SyncError, UnreadableFile
 
 
 def _decode(data: bytes) -> str:
@@ -28,18 +27,14 @@ def _check_header(header: list[str], required: Collection[str]) -> None:
     missing = [name for name in required if name not in header]
     if missing:
         names = ", ".join(f'"{name}"' for name in sorted(missing))
-        raise UnreadableFile(f"column {names} is missing from the header")
+        raise UnreadableFile(f"column {names} is missing from the header: the mapping expects it")
 
 
 def read_rows(data: bytes, required: Collection[str]) -> Iterator[tuple[int, dict[str, str]]]:
     """Give the rows of a CSV file with their line number. The separator is `;` or `,`.
 
-    Args:
-        data: File content, UTF-8 with or without BOM.
-        required: Columns the header must hold.
-
-    Raises:
-        UnreadableFile: Not UTF-8, no header, a required column is missing, or a line is broken.
+    Raises `UnreadableFile` when the content is not UTF-8, has no header, lacks one of the
+    `required` columns, or holds a line with more or fewer fields than the header.
     """
     text = _decode(data)
     first = text.split("\n", 1)[0]
@@ -50,12 +45,15 @@ def read_rows(data: bytes, required: Collection[str]) -> Iterator[tuple[int, dic
         _check_header(header, required)
         start = reader.line_num + 1
         for cells in reader:
-            if any(cells[len(header) :]):
+            extra = any(cells[len(header) :])
+            if extra or (any(cells) and len(cells) < len(header)):
+                # Padding a short line would shift its values into the wrong columns.
                 raise UnreadableFile(
-                    f"line {start} has more fields than the header: fix the quoting of the export"
+                    f"line {start} has {'more' if extra else 'fewer'} fields than the header: a "
+                    "separator or a line break inside a value must be quoted in the export"
                 )
             if any(cells):
-                yield start, dict(zip_longest(header, cells[: len(header)], fillvalue=""))
+                yield start, dict(zip(header, cells, strict=False))
             start = reader.line_num + 1
     except csv.Error:
         raise UnreadableFile(
@@ -63,9 +61,13 @@ def read_rows(data: bytes, required: Collection[str]) -> Iterator[tuple[int, dic
         ) from None
 
 
+# The signs that start a formula, with their full-width forms.
+_FORMULA_SIGNS = ("=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+
+
 def _no_formula(value: str) -> str:
     """Keep a spreadsheet from running a cell as a formula; a number such as -12.5 is kept."""
-    if value[:1] not in ("=", "+", "-", "@", "\t", "\r"):
+    if not value.lstrip().startswith(_FORMULA_SIGNS):
         return value
     try:
         float(value)
@@ -93,15 +95,18 @@ def _cell(value: str) -> str:
 def write_rejects(folder: str, flow: str, rejects: Sequence[tuple[int | str, str]]) -> str | None:
     """Write the refused rows as `ref,reason` and give the file path, or `None` if there are none.
 
-    Args:
-        folder: Folder of the rejects files.
-        flow: Flow name, used in the file name.
-        rejects: Line number or record id, and the reason in plain words.
+    `ref` is a line number or a record id; the reason is in plain words.
     """
     if not rejects:
         return None
     path = Path(folder) / f"{flow}-{datetime.now():%Y%m%d-%H%M%S}.csv"
-    path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["ref,reason", *(f"{_cell(str(ref))},{_cell(reason)}" for ref, reason in rejects)]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError as error:
+        raise SyncError(
+            f"the rejects file cannot be written in {folder} ({type(error).__name__}): check "
+            "REJECTS_DIR and the disk"
+        ) from None
     return str(path)

@@ -119,7 +119,7 @@ def case_the_template_stays_within_its_size_budget():
     }
     code = {path: count for path, count in lines.items() if not path.startswith("tests/")}
     tests = {path: count for path, count in lines.items() if path.startswith("tests/")}
-    assert sum(code.values()) <= 1100, (sum(code.values()), code)
+    assert sum(code.values()) <= 1150, (sum(code.values()), code)
     assert not {path: count for path, count in code.items() if count > 200}, code
     assert sum(tests.values()) <= 350, (sum(tests.values()), tests)
 

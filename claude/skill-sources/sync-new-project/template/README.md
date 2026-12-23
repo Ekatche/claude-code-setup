@@ -67,13 +67,22 @@ A command ends with one line, `ERROR <flow>: <message>`, and exit code 1. A trac
 | `HubSpot ... five times` | HubSpot or network outage | Wait: the next run tries again | `docker compose logs` |
 | `SFTP ...` | Connection, login or host key | Check the `SFTP_` variables | `known_hosts` file |
 | `column "..." is missing from the header` | The export changed | Fix the export or the mapping, put the file back in `incoming/` | `var/failed/` |
-| `HubSpot refused every row of ...` | A fault of the mapping or of a HubSpot property, not of one row | Read the reasons, fix the mapping or the property, put the file back in `incoming/` | `var/rejects/`, `var/failed/` |
+| `every row of ... was refused` | A fault of the export, the mapping or a HubSpot property, not of one row | Read the reasons, fix the cause, put the file back in `incoming/` | `var/rejects/`, `var/failed/` |
+| `line N has more (or fewer) fields than the header` | A separator or a line break inside a value is not quoted, or the upload was cut | Export it again | `var/failed/` |
+| `the file changed during the run` | The ERP replaced the file while it was being sent | Nothing: the next run takes it again | logs |
+| `does not list column "..."` | A column was renamed in the mapping only | Use the same name in `CONVERT` of the flow file | the flow file |
+| `cannot be written in ...` | Disk full or folder rights | Check `REJECTS_DIR`, `STATE_DIR` and the disk | `var/` |
 | `the file is not UTF-8` / `not valid CSV` | The export is broken | Export it again | `var/failed/` |
 | `no cursor yet` | First run of a HubSpot to file flow | Run once with `--since` | `var/state/` |
 | `line N refused: ...` | One row was not written | Correct it at the source | `var/rejects/` |
 
 A file moved to `failed/` ends the command with exit code 1. The scheduler logs the same `ERROR`
-line and goes on with the next run.
+line and goes on with the next run. With SFTP, `failed/` and `processed/` are on the SFTP server.
+Put a file back in `incoming/` only if no newer export was processed since: an old file overwrites
+newer values.
+
+The mappings and the flows are copied into the image: after changing one, run `make up`, which
+builds it again.
 
 In Docker: `docker compose -f docker/compose.yaml logs -f scheduler`, and
 `docker compose -f docker/compose.yaml exec scheduler ls var/rejects var/failed`.
@@ -89,7 +98,7 @@ In Docker: `docker compose -f docker/compose.yaml logs -f scheduler`, and
    `docker compose -f docker/compose.yaml run --rm -T scheduler sh -c 'cat > var/known_hosts' < known_hosts`
    The server folders `incoming/` and `outgoing/` must exist.
 4. Dry run on a real file, and read the refused rows:
-   `docker compose -f docker/compose.yaml run --rm scheduler python -m flows.companies`.
+   `docker compose -f docker/compose.yaml run --build --rm scheduler python -m flows.companies`.
    Without SFTP, copy the file first:
    `docker compose -f docker/compose.yaml cp export.csv scheduler:/app/var/incoming/companies.csv`
    (after `make up`, still in dry run).
@@ -97,13 +106,24 @@ In Docker: `docker compose -f docker/compose.yaml logs -f scheduler`, and
    `docker compose -f docker/compose.yaml run --rm scheduler python -m flows.deals --since 2026-01-01T00:00:00Z`
 6. `make up`. Flows run at the times set in `scheduler.py` (UTC).
 
+Agree with the sender of the files: one new file name per export (a date in the name), uploaded
+under another name then renamed; numbers written as `1 200,50`; every line with the fields of the
+header. The reader of the exported files takes `*.csv` only, never `*.csv.tmp`.
+
+Before a manual run in apply mode on the server, stop the scheduler
+(`docker compose -f docker/compose.yaml stop scheduler`), then `make up`: only the scheduler
+keeps two flows from running together.
+
 ## Known limits
 
 - A row refused by HubSpot stays wrong until the source data is corrected.
 - A write whose answer is lost is sent again by the next run; an upsert by key makes it harmless.
-- Flows never run together: a long flow delays the next one.
+- The scheduler runs one flow at a time: a long flow delays the next one. A manual run is not
+  protected (see "Go live").
 - Nothing warns when a flow stops receiving files.
 - A file is taken as soon as it appears: the sender must upload under another name, then rename.
+- A value emptied in the ERP is not emptied in HubSpot: an empty cell is left out of the write.
+- A fault of the mapping makes HubSpot refuse a large file row by row: one call per row, once.
 - The deals flow goes back five minutes on each run, so the ERP may receive a deal twice.
 - In an exported file, a text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so that
   a spreadsheet does not run it as a formula. Numbers are left as they are.

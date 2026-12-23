@@ -117,13 +117,15 @@ def oldest(pattern: str) -> str | None:
     """Give the oldest file matching a pattern such as `incoming/*.csv`, or `None`."""
     folder, name = posixpath.split(pattern)
     if not _remote():
+        if not _local(folder).is_dir():
+            raise ConfigError(f"folder {_local(folder)} does not exist: create it or fix FILE_ROOT")
         found = [(p.stat().st_mtime, p.name) for p in _local(folder).glob(name) if p.is_file()]
     else:
         with _sftp() as sftp:
             try:
                 entries = sftp.listdir_attr(folder or ".")
             except FileNotFoundError:
-                raise ConfigError(f"folder {folder} does not exist on the SFTP server") from None
+                raise ConfigError(f"folder {folder} is missing in the SFTP login folder") from None
             found = [
                 (entry.st_mtime or 0, entry.filename)
                 for entry in entries
@@ -138,11 +140,7 @@ def _check_size(path: str, size: int) -> None:
 
 
 def read(path: str) -> bytes:
-    """Give the content of a file.
-
-    Raises:
-        UnreadableFile: The file is over 50 MB.
-    """
+    """Give the content of a file; over 50 MB it is an `UnreadableFile`."""
     if not _remote():
         with _disk(path):
             _check_size(path, _local(path).stat().st_size)

@@ -70,8 +70,7 @@ def _wait(response: httpx.Response | None, attempt: int) -> float:
 def send(api: httpx.Client, method: str, path: str, body: object, sleep: Sleep) -> httpx.Response:
     """Send one request, retrying 429, 5xx and network failures. The answer may be a 4xx.
 
-    Raises:
-        Outage: Token refused, or five failed attempts.
+    A refused token, or five failed attempts, is an `Outage`.
     """
     for attempt in range(1, _ATTEMPTS + 1):
         response = None
