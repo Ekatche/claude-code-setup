@@ -8,41 +8,7 @@ dependencies = [
     "apscheduler>=3.11.4",
     "httpx>=0.29.0",
     "paramiko>=5.1.0",
-    "psycopg[binary]>=3.3.11",
-    "pydantic>=2.14.4",
-    "pyyaml>=6.0.5",
 ]
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["kit", "src/client_sync"]
-
-[tool.kit]
-project_package = "client_sync"
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-markers = ["integration: needs a running service"]
-addopts = "-m 'not integration'"
-
-[tool.ruff]
-line-length = 100
-
-# The project package has a section of its own: the scaffold renames it, and the import order
-# must not depend on how the new name sorts against `kit`.
-[tool.ruff.lint.isort]
-section-order = ["future", "standard-library", "third-party", "first-party", "project", "local-folder"]
-
-[tool.ruff.lint.isort.sections]
-project = ["client_sync"]
-
-[tool.mypy]
-strict = true
-mypy_path = "src"
-packages = ["kit", "client_sync"]
 
 [dependency-groups]
 dev = [
@@ -50,8 +16,21 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
     "types-paramiko>=5.1.0.20261125",
-    "types-pyyaml>=6.0.12.20261223",
 ]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.mypy]
+strict = true
+files = ["."]
 
 [[tool.mypy.overrides]]
 module = "apscheduler.*"  # ships no type information

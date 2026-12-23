@@ -1,0 +1,5 @@
+{
+  "object": "deals",
+  "key": { "source": "id_hubspot", "hubspot": "hs_object_id" },
+  "fields": { "nom_affaire": "dealname", "montant": "amount", "date_cloture": "closedate" }
+}
