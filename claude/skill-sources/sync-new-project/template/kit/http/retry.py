@@ -33,17 +33,21 @@ class RetryPolicy:
     max_delay: float = 30.0
 
 
-def request_error(request: httpx.Request, detail: str) -> TransportError:
+def request_error(
+    request: httpx.Request, detail: str, *, status: int | None = None
+) -> TransportError:
     """Build an error naming the method and the path, never the query, headers or body.
 
     Args:
         request: The request that failed.
         detail: What went wrong, free of any data taken from the exchange but the status.
+        status: HTTP status code, when the server answered.
 
     Returns:
         The error to raise.
     """
-    return TransportError(f"{request.method} {request.url.path} failed: {detail}")
+    message = f"{request.method} {request.url.path} failed: {detail}"
+    return TransportError(message, status=status)
 
 
 def send_with_retry(
@@ -82,7 +86,7 @@ def send_with_retry(
         if delay is None or attempt >= policy.max_attempts:
             _log(logging.ERROR, "http_failed", request, status, attempt)
             detail = "connection error" if status is None else f"status {status}"
-            raise request_error(request, detail)
+            raise request_error(request, detail, status=status)
         _log(logging.WARNING, "http_retry", request, status, attempt)
         sleep(delay)
         attempt += 1
@@ -132,7 +136,7 @@ def _retry_after(value: str | None) -> float | None:
     except ValueError:
         try:
             when = parsedate_to_datetime(value)
-        except ValueError:
+        except (ValueError, OverflowError):
             return None
         if when.tzinfo is None:
             when = when.replace(tzinfo=UTC)

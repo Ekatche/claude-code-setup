@@ -36,6 +36,16 @@ class RowRejected(KitError):
 class TransportError(KitError):
     """A file or network transport failed."""
 
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        """Describe the failure.
+
+        Args:
+            message: What failed, free of any payload or secret.
+            status: HTTP status code, when the server answered.
+        """
+        super().__init__(message)
+        self.status: int | None = status
+
 
 class HubSpotError(KitError):
     """The HubSpot API returned an error."""

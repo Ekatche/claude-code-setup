@@ -70,7 +70,20 @@ def test_retry_after_given_as_http_date_is_honoured() -> None:
     assert 17.0 < server.sleeps[0] <= 20.0
 
 
-@pytest.mark.parametrize("value", ["soon", "-3", "nan", "inf", "Mon, 01 Jan 2001 00:00:00 GMT", ""])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "soon",
+        "-3",
+        "nan",
+        "inf",
+        "1e999",
+        "Mon, 01 Jan 2001 00:00:00 GMT",
+        "Mon, 01 Jan 99999999999999999999 00:00:00 GMT",
+        "Mon, 01 Jan 2030 00:00:00 +999999999999999999999",
+        "",
+    ],
+)
 def test_unusable_retry_after_falls_back_to_exponential_delay(value: str) -> None:
     server = Server(throttled(value), httpx.Response(200))
 
@@ -82,9 +95,10 @@ def test_unusable_retry_after_falls_back_to_exponential_delay(value: str) -> Non
 def test_retry_after_above_max_delay_raises_without_sleeping() -> None:
     server = Server(throttled("3600"))
 
-    with pytest.raises(TransportError, match="429"):
+    with pytest.raises(TransportError, match="429") as caught:
         server.send()
 
+    assert caught.value.status == 429
     assert server.sleeps == []
     assert len(server.calls) == 1
 
@@ -99,8 +113,10 @@ def test_503_on_idempotent_request_is_retried() -> None:
 def test_503_on_non_idempotent_request_is_raised_after_one_call() -> None:
     server = Server(httpx.Response(503))
 
-    with pytest.raises(TransportError, match="503"):
+    with pytest.raises(TransportError, match="503") as caught:
         server.send(idempotent=False)
+
+    assert caught.value.status == 503
 
     assert len(server.calls) == 1
     assert server.sleeps == []
@@ -109,9 +125,10 @@ def test_503_on_non_idempotent_request_is_raised_after_one_call() -> None:
 def test_five_429_raise_after_four_sleeps() -> None:
     server = Server(*(throttled() for _ in range(5)))
 
-    with pytest.raises(TransportError, match="429"):
+    with pytest.raises(TransportError, match="429") as caught:
         server.send()
 
+    assert caught.value.status == 429
     assert len(server.calls) == 5
     assert len(server.sleeps) == 4
 
@@ -150,6 +167,7 @@ def test_connection_error_on_non_idempotent_request_is_raised_after_one_call(
 
     assert len(server.calls) == 1
     assert str(caught.value) == "POST /items failed: connection error"
+    assert caught.value.status is None
     assert caught.value.__context__ is None
 
 

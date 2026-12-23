@@ -1,10 +1,10 @@
 """JSON over HTTP, with a bearer token and the retry rules of `kit.http.retry`."""
 
+import re
 import time
 from collections.abc import Callable, Mapping
 from types import TracebackType
 from typing import Literal, Self
-from urllib.parse import unquote
 
 import httpx
 
@@ -18,12 +18,17 @@ _READ_TIMEOUT_SECONDS = 30.0
 _WRITE_TIMEOUT_SECONDS = 30.0
 _POOL_TIMEOUT_SECONDS = 10.0
 
-# Backslash, encoded slash or backslash, and their double encodings with the encoded dot.
-_HIDDEN_IN_PATH = ("\\", "%2f", "%5c", "%252e", "%252f", "%255c")
+# Allow-list: segments of unreserved characters, so no spelling of a separator or a dot can pass.
+_SAFE_PATH = re.compile(r"(/[A-Za-z0-9._~-]+)+")
+# Visible ASCII without spaces: anything else cannot be sent in a header.
+_SENDABLE_TOKEN = re.compile(r"[!-~]+")
 
 
 def _check_base_url(base_url: str, allow_insecure_http: bool) -> None:
-    """Require a TLS URL with a host and no credential. The URL is never echoed."""
+    """Require a TLS URL with a host and no credential, query or fragment. Never echoed."""
+    # A path appended after a query or a fragment would reach another endpoint.
+    if "?" in base_url or "#" in base_url:
+        raise TransportError("invalid_base_url")
     try:
         url = httpx.URL(base_url)
     except httpx.InvalidURL:
@@ -35,28 +40,21 @@ def _check_base_url(base_url: str, allow_insecure_http: bool) -> None:
 
 
 def _check_path(method: str, path: str) -> None:
-    """Refuse a path that could reach another host or endpoint, or lose a query."""
-    # A leading `//` names a host; a query in the path is dropped when `params` is given.
-    if not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
-        raise TransportError(f"{method} refused: path must be '/...' without query or fragment")
-    # A server, or an upstream that decodes twice, could read these as a traversal.
-    lowered = path.lower()
-    if any(sequence in lowered for sequence in _HIDDEN_IN_PATH):
-        raise TransportError(
-            f"{method} refused: path must not have a backslash, "
-            "an encoded separator or a double encoding"
-        )
+    """Refuse a path that could reach another host or endpoint."""
     # A record id such as `..` must not reach another endpoint with the token.
-    if any(unquote(segment) in (".", "..") for segment in path.split("/")):
-        raise TransportError(f"{method} refused: path must not have '.' or '..' segments")
+    if not _SAFE_PATH.fullmatch(path) or any(part in (".", "..") for part in path.split("/")):
+        raise TransportError(
+            f"{method} refused: path must be '/segment' parts of unreserved characters, "
+            "without '.' or '..'"
+        )
 
 
 class HttpJsonClient:
     """Call a JSON REST API located under one base URL. TLS is always verified.
 
-    A value placed in a path segment is percent-encoded by the caller
-    (`urllib.parse.quote(value, safe="")`); a value holding `/` or `\\` cannot be sent in a path
-    at all. Query values go through `params`.
+    A value placed in a path must be made of unreserved characters only (`A-Z a-z 0-9 . _ ~ -`);
+    a value holding anything else cannot be sent in a path and is refused before any request.
+    Query values go through `params`.
     """
 
     def __init__(
@@ -80,9 +78,12 @@ class HttpJsonClient:
             allow_insecure_http: Accept an `http` base URL, for a local development stub.
 
         Raises:
-            TransportError: `invalid_base_url`, or `insecure_base_url` for `http` without opt-in.
+            TransportError: `invalid_base_url`, `insecure_base_url` for `http` without opt-in,
+                or `invalid_token`.
         """
         _check_base_url(base_url, allow_insecure_http)
+        if token is not None and not _SENDABLE_TOKEN.fullmatch(token):
+            raise TransportError("invalid_token")
         self._base_url = base_url.rstrip("/")
         self._headers = {} if token is None else {"Authorization": f"Bearer {token}"}
         self._owns_client = client is None
@@ -117,14 +118,14 @@ class HttpJsonClient:
         """Read a resource.
 
         Args:
-            path: Starts with `/`, without query string.
+            path: Starts with `/`; see the class for the allowed characters.
             params: Query parameters.
 
         Returns:
             The decoded body, or None when a successful response has an empty body (`204`).
 
         Raises:
-            TransportError: The path is refused, the call failed or the body is not JSON.
+            TransportError: The request is refused, the call failed or the body is not JSON.
         """
         request = self._build("GET", path, params=params)
         return self._exchange(request, idempotent=True)
@@ -141,7 +142,7 @@ class HttpJsonClient:
 
         Args:
             method: HTTP method.
-            path: Starts with `/`, without query string.
+            path: Starts with `/`; see the class for the allowed characters.
             body: Sent as JSON; None sends no body.
             idempotent: Whether the call may be replayed after an ambiguous failure.
 
@@ -149,7 +150,7 @@ class HttpJsonClient:
             The decoded body, or None when a successful response has an empty body (`204`).
 
         Raises:
-            TransportError: The path is refused, the call failed or the body is not JSON.
+            TransportError: The request is refused, the call failed or the body is not JSON.
         """
         request = self._build(method, path, body=body)
         return self._exchange(request, idempotent=idempotent)
@@ -172,8 +173,9 @@ class HttpJsonClient:
                 json=body,
                 headers=self._headers,
             )
-        except httpx.InvalidURL:
-            raise TransportError(f"{method} refused: invalid URL") from None
+        except (httpx.InvalidURL, ValueError, TypeError):
+            # The library error holds the offending value: it is not chained.
+            raise TransportError(f"{method} refused: request cannot be encoded") from None
 
     def _exchange(self, request: httpx.Request, *, idempotent: bool) -> JsonValue:
         response = send_with_retry(
@@ -184,12 +186,13 @@ class HttpJsonClient:
             sleep=self._sleep,
         )
         if not response.is_success:
-            raise request_error(request, f"status {response.status_code}")
+            detail = f"status {response.status_code}"
+            raise request_error(request, detail, status=response.status_code)
         if not response.content:
             return None
         try:
             payload: JsonValue = response.json()
         except ValueError:
             detail = f"status {response.status_code}, body is not JSON"
-            raise request_error(request, detail) from None
+            raise request_error(request, detail, status=response.status_code) from None
         return payload

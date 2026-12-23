@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 import pytest
@@ -78,7 +78,7 @@ def test_empty_body_returns_none(status: int) -> None:
     assert client.get_json("/items", {}) is None
 
 
-@pytest.mark.parametrize("status", [302, 400])
+@pytest.mark.parametrize("status", [302, 400, 401, 422])
 def test_non_success_status_raises_at_once_without_body_or_token(status: int) -> None:
     server = Recorder(httpx.Response(status, text="body-secret"))
 
@@ -86,6 +86,7 @@ def test_non_success_status_raises_at_once_without_body_or_token(status: int) ->
         rest_client(server).get_json("/items", {"q": "query-secret"})
 
     assert str(caught.value) == f"GET /api/items failed: status {status}"
+    assert caught.value.status == status
     assert len(server.requests) == 1
 
 
@@ -96,12 +97,53 @@ def test_invalid_json_raises_without_body() -> None:
         client.get_json("/items", {})
 
     assert str(caught.value) == "GET /api/items failed: status 200, body is not JSON"
+    assert caught.value.status == 200
     assert caught.value.__suppress_context__
 
 
 @pytest.mark.parametrize(
     "path",
-    ["https://evil.test/x", "//evil.test/x", "items", "", "/items?q=1", "/items#a", "/a\nb"],
+    [
+        "https://evil.test/x",
+        "//evil.test/x",
+        "items",
+        "",
+        "/items?q=1",
+        "/items#a",
+        "/a\nb",
+        "/orders/../admin",
+        "/orders/./x",
+        "/orders/%2e%2e/admin",
+        "/orders/%2E%2e/admin",
+        "/orders/.%2e/admin",
+        "/orders/%2E",
+        "/orders\\admin",
+        "/orders/..\\admin",
+        "/orders/a%2Fb",
+        "/orders/a%2fb",
+        "/orders/a%5Cb",
+        "/orders/a%5cb",
+        "/orders/..%2fadmin",
+        "/orders/..%2Fadmin",
+        "/orders/x%2F..%2Fadmin",
+        "/orders/..%5Cadmin",
+        "/orders/%2e%2e%5cadmin",
+        "/orders/%252e%252e/admin",
+        "/orders/%252E%252E/admin",
+        "/orders/x%252fadmin",
+        "/orders/x%252Fadmin",
+        "/orders/x%255cadmin",
+        "/orders/x%255Cadmin",
+        "/orders/%25%32%65%25%32%65/admin",
+        "/orders/%25%32%66x",
+        "/orders/..;/admin",
+        "/orders/a%20b",
+        "/orders/100%25",
+        "/orders/",
+        "/orders//1",
+        "/orders/a b",
+        "/orders/é",
+    ],
 )
 def test_unsafe_path_is_refused_before_any_request(path: str) -> None:
     server = Recorder(httpx.Response(200))
@@ -110,37 +152,54 @@ def test_unsafe_path_is_refused_before_any_request(path: str) -> None:
         rest_client(server).get_json(path, {})
 
     assert server.requests == []
-    assert "evil" not in str(caught.value)
+    assert caught.value.status is None
+    assert str(caught.value) == (
+        "GET refused: path must be '/segment' parts of unreserved characters, without '.' or '..'"
+    )
 
 
 @pytest.mark.parametrize(
     "path",
-    [
-        "/orders/../admin",
-        "/orders/./x",
-        "/orders/%2e%2e/admin",
-        "/orders/%2E%2e/admin",
-        "/orders/.%2e/admin",
-        "/orders/%2E",
-    ],
+    ["/orders/a.b", "/orders/..x", "/orders/A-1_b.c~d", "/crm/v3/objects/companies/batch/upsert"],
 )
-def test_dot_segment_is_refused_before_any_request(path: str) -> None:
-    server = Recorder(httpx.Response(200))
-
-    with pytest.raises(TransportError) as caught:
-        rest_client(server).get_json(path, {})
-
-    assert server.requests == []
-    assert str(caught.value) == "GET refused: path must not have '.' or '..' segments"
-
-
-@pytest.mark.parametrize("path", ["/orders/a.b", "/orders/..x"])
-def test_dots_inside_a_segment_are_accepted(path: str) -> None:
+def test_path_of_unreserved_characters_is_accepted(path: str) -> None:
     server = Recorder(httpx.Response(200))
 
     rest_client(server).get_json(path, {})
 
-    assert server.requests[0].url.path == f"/api{path}"
+    assert server.requests[0].url.raw_path == f"/api{path}".encode()
+
+
+@pytest.mark.parametrize(
+    ("body", "params"),
+    [
+        ({"amount": float("nan")}, {}),
+        ({"name": "body-secret\ud800"}, {}),
+        ({"tags": {"body-secret"}}, {}),
+        (None, {"q": "body-secret\ud800"}),
+    ],
+)
+def test_request_that_cannot_be_encoded_is_refused(body: Any, params: dict[str, str]) -> None:
+    server = Recorder(httpx.Response(200))
+    client = rest_client(server)
+
+    with pytest.raises(TransportError) as caught:
+        if body is None:
+            client.get_json("/items", params)
+        else:
+            client.send_json("POST", "/items", body, idempotent=False)
+
+    assert str(caught.value).endswith("refused: request cannot be encoded")
+    assert caught.value.__suppress_context__
+    assert server.requests == []
+
+
+@pytest.mark.parametrize("token", ["", "url-secreté", "url-secret\n", "url secret"])
+def test_unsendable_token_is_refused_at_construction(token: str) -> None:
+    with pytest.raises(TransportError) as caught:
+        HttpJsonClient("https://erp.test", token=token)
+
+    assert str(caught.value) == "invalid_token"
 
 
 def test_token_is_not_in_repr() -> None:
@@ -174,49 +233,6 @@ def test_own_client_has_bounded_waits_and_is_closed(monkeypatch: pytest.MonkeyPa
     assert built[0].is_closed
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/orders\\admin",
-        "/orders/..\\admin",
-        "/orders/a%2Fb",
-        "/orders/a%2fb",
-        "/orders/a%5Cb",
-        "/orders/a%5cb",
-        "/orders/..%2fadmin",
-        "/orders/..%2Fadmin",
-        "/orders/x%2F..%2Fadmin",
-        "/orders/..%5Cadmin",
-        "/orders/%2e%2e%5cadmin",
-        "/orders/%252e%252e/admin",
-        "/orders/%252E%252E/admin",
-        "/orders/x%252fadmin",
-        "/orders/x%252Fadmin",
-        "/orders/x%255cadmin",
-        "/orders/x%255Cadmin",
-    ],
-)
-def test_hidden_separator_or_dot_is_refused_before_any_request(path: str) -> None:
-    server = Recorder(httpx.Response(200))
-
-    with pytest.raises(TransportError) as caught:
-        rest_client(server).get_json(path, {})
-
-    assert server.requests == []
-    assert str(caught.value) == (
-        "GET refused: path must not have a backslash, an encoded separator or a double encoding"
-    )
-
-
-@pytest.mark.parametrize("path", ["/orders/a%20b", "/orders/100%25"])
-def test_other_percent_encoding_is_accepted(path: str) -> None:
-    server = Recorder(httpx.Response(200))
-
-    rest_client(server).get_json(path, {})
-
-    assert server.requests[0].url.raw_path == f"/api{path}".encode()
-
-
 def test_plain_http_is_refused_by_default() -> None:
     with pytest.raises(TransportError, match="^insecure_base_url$"):
         HttpJsonClient("http://erp.test", token=None)
@@ -247,6 +263,10 @@ def test_plain_http_is_accepted_with_the_opt_in() -> None:
         "https://user:url-secret@erp.test",
         "https://url-secret@erp.test",
         "http://user:url-secret@erp.test",
+        "https://erp.test/api?k=url-secret",
+        "https://erp.test/api#url-secret",
+        "https://erp.test/api?",
+        "https://erp.test/api#",
     ],
 )
 def test_invalid_base_url_is_refused_without_echoing_it(
