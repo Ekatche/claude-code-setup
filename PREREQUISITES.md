@@ -42,20 +42,13 @@ Requis pour les opérations `git`/GitHub courantes et pour certains flux de
 revue de code référencés dans les agents. `brew install gh`, puis
 `gh auth login`.
 
-## Tavily (`tvly`)
-
-Recherche web avec synthèse sourcée multi-sources. Nécessite un compte Tavily
-et une clé API personnelle : **aucune clé n'est fournie par ce repo, créez
-votre propre compte et votre propre clé.** La clé sera renseignée dans
-`~/.gemini/config/mcp_config.json` (voir procédure plus bas), jamais commitée.
-
 ## Firecrawl
 
 Scraping et parsing de pages web (JS-rendu, PDF/DOCX/XLSX locaux, crawl
 récurrent). Nécessite un compte Firecrawl et une clé API personnelle :
 **aucune clé n'est fournie par ce repo, créez votre propre compte et votre
-propre clé.** Même remarque que pour Tavily : la clé va dans
-`mcp_config.json`, jamais dans le repo.
+propre clé.** La clé va dans `~/.gemini/config/mcp_config.json` (voir
+procédure plus bas), jamais dans le repo.
 
 ## Environnement Python token-savior
 
@@ -97,7 +90,7 @@ d'avertissement, le reste de l'installation continue.
 ## Remplir `mcp_config.json`
 
 Aucun secret ne figure dans ce repo. `gemini/config/mcp_config.json.example`
-ne contient que des placeholders (`<FIRECRAWL_API_KEY>`, `<TAVILY_API_KEY>`).
+ne contient que des placeholders (`<FIRECRAWL_API_KEY>`).
 Après `./bootstrap.sh`, un `mcp_config.json` est créé depuis ce modèle à
 `~/.gemini/config/mcp_config.json` (ou `$GEMINI_DIR/config/mcp_config.json`) —
 ouvrez ce fichier et remplacez chaque placeholder par votre propre clé

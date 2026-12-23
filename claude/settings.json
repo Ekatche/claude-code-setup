@@ -225,7 +225,6 @@
     "semgrep@claude-plugins-official": true,
     "superpowers@claude-plugins-official": true,
     "mcp-server-dev@claude-plugins-official": true,
-    "tavily@claude-plugins-official": true,
     "firecrawl@claude-plugins-official": true,
     "andrej-karpathy-skills@karpathy-skills": true,
     "context-mode@context-mode": true,

@@ -352,9 +352,9 @@ Steps 3 and 4 (locating the symbols and files that go into `Surgical Scope`)
 are the token-expensive part of planning. On this machine they are also gated:
 
 - **Past plans first.** Start with `mgrep '<question>' docs/micro` — it answers
-  "did we already do something like this?" and satisfies the search gate, so
-  the follow-up `rtk grep -i '<keyword>' docs/micro/INDEX.md` is not refused.
-  A raw `grep` as the first search of the turn is. The mgrep store does not
+  "did we already do something like this?". `rtk grep -i '<keyword>'
+  docs/micro/INDEX.md` targets a named file, so it is never refused; a recursive
+  `grep` as the first search of the turn is. The mgrep store does not
   follow moves: after a sweep moved something, use `mgrep search -s` (sync
   first), or a hit may name a pre-archive path. The SessionStart hook already
   launches that sync in the background after its own moves; a Stage 2 move
@@ -381,8 +381,9 @@ are the token-expensive part of planning. On this machine they are also gated:
   symbol whose name you already know goes to `mcp__token-savior__find_symbol`,
   which is exact and free; spending a credit there wastes it. A structural
   pattern goes to `ast-grep -p '<motif>' -l <lang>`, the only tool that can
-  express one. Raw `grep`, `rg`, `find -name` and the `Grep` tool are refused
-  until one of those has run in the turn.
+  express one. `rtk grep` on a named file is always allowed. Broad searches
+  (`grep -r`, a directory target, `find -name`) are refused until one of those
+  has run in the turn.
 - `ast-grep outline -l <lang> <file>` lists a file's symbols without reading
   it — enough to fill `Symbols replaced` in most cases.
 - `Read` over 500 lines without `offset`/`limit` is refused. Locate, then read

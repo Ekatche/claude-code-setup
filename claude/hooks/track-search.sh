@@ -24,7 +24,7 @@
 #   glob = Glob tool. Lists filenames, reads no content, and is not blocked by
 #       block-grep-search.sh. Was counted as tier 4 until 2026-08-08, inflating
 #       the very statistic used to justify hardening that hook.
-#   web = WebSearch / WebFetch / Context7 / mgrep --web / tvly / firecrawl
+#   web = WebSearch / WebFetch / Context7 / mgrep --web / firecrawl
 #   sec = semgrep MCP (security scan — tracked for audit only, does NOT
 #       satisfy the code-search gate in block-grep-search.sh)
 #
@@ -82,7 +82,7 @@ case "$tool_name" in
       else
         tier=1
       fi
-    elif echo "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*(tvly|firecrawl)([[:space:]]|$)'; then
+    elif echo "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*firecrawl([[:space:]]|$)'; then
       tier="web"
     elif echo "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*ast-grep([[:space:]]|$)'; then
       tier=3

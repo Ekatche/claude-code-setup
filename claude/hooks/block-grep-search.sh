@@ -14,6 +14,8 @@
 # Whitelist (always allow):
 #   - data-file / non-codebase exception (scrapes, temp, JSON/CSV/log — not indexed by graph/mgrep)
 #   - any tier-1, tier-2 or tier-3 call in THIS session AND THIS turn
+#   - greps whose every target is a named file (2026-12-23, see below)
+#   - an ast-grep or local mgrep call in the same command
 #
 # 2026-08-08: tier 1 used to mean code-review-graph alone, which is a
 # project-scope MCP. Outside those projects the only reachable exits were mgrep
@@ -39,6 +41,12 @@
 # start (written by search-rule-reminder.sh on UserPromptSubmit), not a fixed clock
 # window. A prior turn's or prior session's tier1/tier3 call no longer counts.
 
+# Narrowed 2026-12-23: only BROAD searches are gated now. Over 7 weeks, 374 of 472
+# denied Bash greps targeted files that were already named, where grep is the right
+# tool, and 73 had ast-grep or mgrep in the same command, which track-search.sh logs
+# too late to count. The command text is tokenized by classify_search, never executed.
+# If parsing fails, the previous strict rule applies.
+
 set -euo pipefail
 
 STATE_DIR="${HOME}/.claude/state"
@@ -49,6 +57,89 @@ input=$(cat)
 tool_name=$(echo "$input" | jq -r '.tool_name // ""')
 cmd=$(echo "$input" | jq -r '.tool_input.command // ""')
 session_id=$(echo "$input" | jq -r '.session_id // "unknown"')
+
+# Prints "superior", "targeted" or "broad" for the Bash command in $1, run from $2.
+classify_search() {
+  SEARCH_CMD="$1" SEARCH_CWD="$2" python3 -I - 2>/dev/null <<'PY' || echo broad
+import os
+import re
+import shlex
+
+GREPS = {"grep", "egrep", "fgrep", "rg"}
+VALUE_FLAGS = "efABCmgtT"
+FIND_FILTERS = ("-name", "-iname", "-regex", "-iregex", "-path", "-ipath")
+
+
+def segments(command):
+    """Split into simple commands, dropping those that read from a pipe."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    current, piped = [], False
+    for token in lexer:
+        if token and set(token) <= set(";&|\n"):
+            if current and not piped:
+                yield current
+            current, piped = [], token.strip("\n") == "|"
+        else:
+            current.append(token)
+    if current and not piped:
+        yield current
+
+
+def operands(args):
+    """Return the search targets: arguments left once flags and pattern are removed."""
+    rest, has_pattern, skip = [], False, False
+    for arg in args:
+        if skip:
+            skip = False
+        elif re.match(r"\d*[<>]", arg):
+            skip = re.fullmatch(r"\d*[<>]+", arg) is not None
+        elif arg.startswith("--"):
+            has_pattern |= arg.startswith(("--regexp", "--file="))
+        elif arg.startswith("-") and len(arg) > 1:
+            has_pattern |= arg[1] in "ef"
+            skip = arg[-1] in VALUE_FLAGS
+        else:
+            rest.append(arg)
+    return rest if has_pattern else rest[1:]
+
+
+def is_file(target, cwd):
+    path = os.path.join(cwd, os.path.expanduser(target))
+    if "**" in target or target.endswith("/") or os.path.isdir(path):
+        return False
+    name = os.path.basename(target)
+    return (
+        os.path.isfile(path)
+        or target.startswith("$")
+        or re.search(r"\.\w+$", name) is not None
+    )
+
+
+def is_broad(words, cwd):
+    if words[0] == "find":
+        return any(word in FIND_FILTERS for word in words)
+    via_rtk = words[0] == "rtk"
+    words = words[1:] if via_rtk else words
+    if not words or words[0] not in GREPS:
+        return False
+    targets = operands(words[1:])
+    if targets:
+        return not all(is_file(target, cwd) for target in targets)
+    recursive = any(re.match(r"-[a-zA-Z]*[rR]|--recursive", w) for w in words[1:])
+    return via_rtk or words[0] == "rg" or recursive
+
+
+commands = list(segments(os.environ["SEARCH_CMD"]))
+cwd = os.environ["SEARCH_CWD"]
+if any(c[0] == "ast-grep" or (c[0] == "mgrep" and "--web" not in c) for c in commands):
+    print("superior")
+else:
+    print("broad" if any(is_broad(c, cwd) for c in commands) else "targeted")
+PY
+}
 
 # Detect search-style commands (only grep/find for code search; pipe-grep excluded)
 is_search=0
@@ -65,6 +156,16 @@ if echo "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*find[[:space:]].*-(name|inam
 fi
 
 [ "$is_search" = "0" ] && exit 0
+
+# Targeted search, or a superior tool in the same command → allow
+cwd=$(echo "$input" | jq -r '.cwd // "."')
+if [ "$is_native_grep" = "1" ]; then
+  grep_path=$(echo "$input" | jq -r '.tool_input.path // ""')
+  case "$grep_path" in /*) ;; *) grep_path="${cwd}/${grep_path}" ;; esac
+  [ -f "$grep_path" ] && exit 0
+elif [ "$(classify_search "$cmd" "$cwd")" != "broad" ]; then
+  exit 0
+fi
 
 # Data-file / non-codebase exception (Bash grep only): rtk grep est l'outil correct pour
 # l'extraction littérale de fichiers que mgrep/graph n'indexent pas (scrapes, temp,
@@ -118,37 +219,11 @@ if [ "$tier1_recent" -gt 0 ] || [ "$tier2_recent" -gt 0 ] || [ "$tier3_recent" -
   exit 0
 fi
 
-# No higher-tier activity. Zero grace: deny from the 1st grep/Grep-tool call.
-msg="🚫 BLOQUÉ — grep/find/Grep-tool sans aucune recherche de tier supérieur depuis le début de ce tour (cette session).
-
-Choisis selon le BESOIN, pas selon le prix. L'abonnement mgrep est payé : il
-passe en premier sur ce qu'il fait le mieux.
-
-QUESTION SÉMANTIQUE, en langage naturel (« où gère-t-on l'expiration des
-tokens ? ») :
-  • Bash : mgrep '<question>'            ← PREMIER CHOIX (crédits Mixedbread)
-  • repli si quota épuisé, ou si tu veux rester gratuit :
-      mcp__token-savior__search_codebase
-
-SYMBOLE PRÉCIS dont tu connais déjà le nom — n'y gaspille pas un crédit :
-  • mcp__token-savior__find_symbol       (fichier, ligne, signature)
-  • mcp__token-savior__get_call_chain    (appelants / appelés)
-
-MOTIF STRUCTUREL (une forme de code, pas du texte) — seul ast-grep sait faire :
-  • Bash : ast-grep -p '<motif>' -l <lang>
-  • Bash : ast-grep outline -l <lang> <file>   (structure d'un fichier, zéro Read)
-
-SI LE PROJET A UN GRAPHE (MCP project-scope, absent hors de ces projets) :
-  • mcp__code-review-graph__semantic_search_nodes_tool
-  • mcp__code-review-graph__query_graph_tool
-  • mcp__code-review-graph__get_impact_radius_tool
-
-TEXTE LITTÉRAL EXACT (chaîne d'erreur, clé de config), une fois l'un des
-précédents appelé :
-  • Bash : rtk grep '<texte>' <path>     (PAS grep brut — rtk compacte comme
-                                           pour cat/git/ls)
-
-Pas de bypass par commentaire : fais un appel de tier supérieur légitime d'abord."
+# No higher-tier activity. Zero grace: deny from the 1st broad search.
+msg="🚫 BLOQUÉ — recherche large (dossier, dépôt ou find) sans outil ciblé dans ce tour. Cible d'abord :
+  • fichier connu → rtk grep -n '<texte>' <fichier>  (jamais bloqué)
+  • symbole → mcp__token-savior__find_symbol, avec project   • question → mgrep '<question>'   • forme de code → ast-grep -p '<motif>' -l <lang>
+Ensuite seulement, relance la recherche large."
 
 jq -n --arg msg "$msg" '{
   hookSpecificOutput: {

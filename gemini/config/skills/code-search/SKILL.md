@@ -13,9 +13,9 @@ priorisation.
 | Besoin | Outil |
 |---|---|
 | Question sémantique en langage naturel | `mgrep '<question>'` — **1er choix** |
-| Motif structurel, une forme de code | `sg -p '<motif>' -l <lang>` — seul capable |
-| Structure d'un fichier, sans le lire | `sg outline -l <lang> <fichier>` |
-| Texte littéral exact | `rtk grep '<texte>' <chemin>` — après l'un des précédents |
+| Motif structurel, une forme de code | `ast-grep -p '<motif>' -l <lang>` — seul capable |
+| Structure d'un fichier, sans le lire | `ast-grep outline -l <lang> <fichier>` |
+| Texte littéral exact | `rtk grep -n '<texte>' <fichier>` ; sur un dossier, après l'un des précédents |
 
 `grep`, `rg` et `find -name` bruts sont bloqués tant qu'aucun appel supérieur
 n'a eu lieu dans le tour. Le blocage n'est pas un conseil : le hook renvoie

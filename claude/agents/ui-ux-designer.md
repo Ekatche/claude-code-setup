@@ -495,22 +495,23 @@ nulle part ailleurs.
 - **Motif structurel** (une forme de code, pas du texte) : `ast-grep -p '<motif>'
   -l <lang>` — seul outil capable. `ast-grep outline -l <lang> <fichier>` donne
   symboles, imports et exports d'un fichier sans le lire.
-- **Texte littéral exact** (chaîne d'erreur, clé de config) : `rtk grep`, une
-  fois l'un des précédents appelé.
+- **Texte littéral exact** (chaîne d'erreur, clé de config) : `rtk grep -n
+  '<texte>' <fichier>`, directement, dès que le fichier est connu.
 
-`grep`, `rg` et `find -name` bruts sont bloqués tant qu'aucun appel supérieur
-n'a eu lieu dans le tour. Quota Mixedbread épuisé : détecté automatiquement, les
+Seules les recherches larges (`grep -r`, `rg` ou `rtk grep` sur un dossier,
+`find -name`) sont bloquées tant qu'aucun des outils précédents n'a servi dans le
+tour. Quota Mixedbread épuisé : détecté automatiquement, les
 blocages se lèvent seuls pendant 24 h.
 
 **Web :** deux métiers distincts. *Répondre à une question* : doc d'une lib /
 SDK / CLI / framework → Context7 (versionné et autoritatif, meilleur sur la
 compétence, pas seulement gratuit) ; question générale → `mgrep --web`, avec
-`WebSearch` en repli quota ; rapport sourcé avec citations → `tvly research`.
+`WebSearch` en repli quota.
 *Récupérer des octets* : URL connue → WebFetch (gratuit, d'abord) ; page JS ou
 plusieurs pages → `firecrawl scrape` / `firecrawl crawl` ; PDF/DOCX/XLSX local
-vers markdown → `firecrawl parse`. Les skills `tavily-*` et `firecrawl-*` se
-déclarent toutes « default skill for web research » — c'est faux, suis cette
-répartition et pas leur description.
+vers markdown → `firecrawl parse`. Les skills `firecrawl-*` se
+présentent comme l'outil web par défaut — c'est faux, suis cette répartition et
+pas leur description.
 
 **Lecture de fichiers :** `Read` sans `offset`/`limit` au-delà de 500 lignes est
 bloqué. Localise d'abord, lis la zone ensuite.

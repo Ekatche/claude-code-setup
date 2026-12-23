@@ -19,7 +19,6 @@
     "semgrep@claude-plugins-official",
     "superpowers@claude-plugins-official",
     "mcp-server-dev@claude-plugins-official",
-    "tavily@claude-plugins-official",
     "firecrawl@claude-plugins-official",
     "miro@claude-plugins-official",
     "andrej-karpathy-skills@karpathy-skills",
@@ -30,7 +29,7 @@
   ],
   "python": {
     "venv": "$HOME/.local/token-savior-venv",
-    "packages": ["token-savior-recall==4.4.1"]
+    "packages": ["token-savior-recall==4.24.0"]
   },
   "cli": [
     { "name": "rtk", "check": "rtk --version", "note": "Rust Token Killer — proxy CLI, réécrit cat/ls/git/grep" },
@@ -38,7 +37,6 @@
     { "name": "mgrep", "check": "mgrep --version", "note": "recherche sémantique, compte Mixedbread requis" },
     { "name": "ast-grep", "check": "ast-grep --version", "note": "recherche structurelle AST, binaire aussi appelé sg" },
     { "name": "firecrawl", "check": "firecrawl --status", "note": "scraping, compte requis" },
-    { "name": "tvly", "check": "tvly --version", "note": "Tavily, compte requis" },
     { "name": "gh", "check": "gh --version", "note": "GitHub CLI" },
     { "name": "jq", "check": "jq --version", "note": "requis par tous les hooks" },
     { "name": "agy", "check": "agy --help", "note": "Antigravity CLI — installé avec l'application" }

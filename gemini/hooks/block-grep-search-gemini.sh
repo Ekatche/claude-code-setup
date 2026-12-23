@@ -49,8 +49,8 @@ reason='BLOQUÉ — grep/rg/find brut sans appel de tier supérieur dans ce tour
 
 Choisis selon le BESOIN, pas selon le prix :
   • Question sémantique en langage naturel : mgrep '"'"'<question>'"'"'   [1er choix]
-  • Motif structurel, forme de code       : sg -p '"'"'<motif>'"'"' -l <lang>  (seul capable)
-  • Structure d'"'"'un fichier             : sg outline -l <lang> <fichier>
+  • Motif structurel, forme de code       : ast-grep -p '"'"'<motif>'"'"' -l <lang>  (seul capable)
+  • Structure d'"'"'un fichier             : ast-grep outline -l <lang> <fichier>
   • Texte littéral exact, après l'"'"'un des précédents : rtk grep '"'"'<texte>'"'"' <chemin>
 
 Quota mgrep épuisé : détecté automatiquement, les blocages se lèvent seuls 24 h.'

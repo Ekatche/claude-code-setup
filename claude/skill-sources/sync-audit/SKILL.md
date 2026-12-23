@@ -22,7 +22,7 @@ Exécuter les checks natifs du projet (typecheck, tests, couverture) pour obteni
 
 ## Étape 2 — Audit d'architecture hexagonale
 
-Vérifier avec `ast-grep` (`sg`), `mgrep` ou `rtk grep` ciblé (adapté à la syntaxe du langage) :
+Vérifier avec `ast-grep`, `mgrep` ou `rtk grep` ciblé (adapté à la syntaxe du langage) :
 1. **Pureté du `domain/`** : aucun import d'SDK CRM/ERP, client HTTP, driver SFTP/DB, filesystem ou horloge non injectée.
 2. **Isolation d'`application/`** : aucune référence directe aux bibliothèques d'infrastructure, HTTP, SFTP, FS ou variables d'env brutes.
 3. **Logique métier hors `infrastructure/` et `entrypoints/`** : repérer les fonctions longues ou conditionnelles métier enfouies dans les adapters/contrôleurs.

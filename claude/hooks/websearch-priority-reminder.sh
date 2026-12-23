@@ -52,12 +52,12 @@ if [ -f "$LOG_FILE" ]; then
       'select(.ts >= $cut and ((.tool | startswith("mcp__context7__")) or (.tool | startswith("mcp__plugin_context7_context7__")))) | .ts' \
       2>/dev/null | wc -l | tr -d ' ')
 
-  # mgrep --web, tvly ou firecrawl : trois outils web de compétence supérieure à
+  # mgrep --web ou firecrawl : deux outils web de compétence supérieure à
   # WebSearch natif. N'importe lequel dans les 5 min satisfait le gate — le hook
   # existe pour empêcher le réflexe WebSearch, pas pour imposer un fournisseur.
   recent_mgrep_web=$(tail -n 200 "$LOG_FILE" 2>/dev/null \
     | jq -r --argjson cut "$cutoff" \
-      'select(.ts >= $cut and .tier == "web" and .tool == "Bash" and ((.cmd // "") | test("mgrep[[:space:]]+--web|(^|&&|;|\\|\\|)[[:space:]]*(tvly|firecrawl)([[:space:]]|$)"))) | .ts' \
+      'select(.ts >= $cut and .tier == "web" and .tool == "Bash" and ((.cmd // "") | test("mgrep[[:space:]]+--web|(^|&&|;|\\|\\|)[[:space:]]*firecrawl([[:space:]]|$)"))) | .ts' \
       2>/dev/null | wc -l | tr -d ' ')
 
   # Quota Mixedbread épuisé (marqué par mgrep-quota-detect.sh, TTL 24 h) →
@@ -82,7 +82,7 @@ if [ -f "$LOG_FILE" ]; then
     jq -n '{
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
-        additionalContext: "WebSearch autorisé (tentative Context7 / mgrep --web / tvly / firecrawl récente détectée)."
+        additionalContext: "WebSearch autorisé (tentative Context7 / mgrep --web / firecrawl récente détectée)."
       }
     }'
     exit 0
@@ -91,7 +91,7 @@ fi
 
 # No higher-tier web search in last 5 min → DENY
 msg="🚫 BLOQUÉ — WebSearch natif sans tentative d'un outil web supérieur (Context7,
-mgrep --web, tvly, firecrawl) dans les 5 dernières minutes.
+mgrep --web, firecrawl) dans les 5 dernières minutes.
 
 Choisis selon le BESOIN :
   • DOC D'UNE LIB / SDK / FRAMEWORK / CLI — Context7 gagne sur la compétence,
@@ -99,9 +99,6 @@ Choisis selon le BESOIN :
       mcp__context7__resolve-library-id  (puis mcp__context7__query-docs)
   • RECHERCHE WEB GÉNÉRALE — mgrep --web passe en premier, l'abonnement est payé.
       Bash : mgrep --web '<question>'                      — crédits Mixedbread
-  • RAPPORT SOURCÉ, synthèse multi-sources avec citations (30-120 s) — seul
-    tavily sait faire :
-      Bash : tvly research '<sujet>'
   • URL DÉJÀ CONNUE — WebFetch d'abord, c'est gratuit :
       WebFetch <url>
     Page en JavaScript, WebFetch revient vide, ou il faut plusieurs pages :

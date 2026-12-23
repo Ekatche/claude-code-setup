@@ -193,7 +193,7 @@ For each unchecked step, in order:
 4. Dead Code Gate: if the step replaced a symbol listed in Surgical Scope,
    search for remaining references and delete or migrate them IN THIS STEP.
    Search with `mcp__token-savior__find_symbol` or `ast-grep -p '<symbol>(...)'
-   -l <lang>` — raw grep is blocked until a higher-tier search has run.
+   -l <lang>` — a repo-wide grep is blocked until one of those has run.
 5. Run the verification command for this step. Read the exit code.
 6. Exit 0 → set `- [x]`, append: <ts> | <harness> | step N | done | <evidence>
    Non-zero → the step is NOT done. Go to Phase 5 (Failure protocol).
@@ -282,8 +282,9 @@ consequences while executing:
 - **Search** — pick the tool by what the question is. Natural-language question
   about the code: `mgrep '<question>'` first (paid, and the point of paying).
   Known symbol name: `mcp__token-savior__find_symbol`, exact and free. Code
-  shape: `ast-grep -p '<motif>' -l <lang>`. `grep`, `rg`, `find -name` and the
-  `Grep` tool are refused until one of those has run in the same turn.
+  shape: `ast-grep -p '<motif>' -l <lang>`. `rtk grep` on a named file is
+  always allowed. Broad searches (`grep -r`, a directory target, `find -name`)
+  are refused until one of those has run in the same turn.
 - **Read** — no `Read` over 500 lines without `offset`/`limit`. Locate the zone
   first (`ast-grep outline -l <lang> <file>`), read it after.
 - **Compaction** — the context compacts at 200 000 tokens, subagents included.
