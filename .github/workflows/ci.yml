@@ -17,7 +17,7 @@ jobs:
             tests/test-hooks-gemini.sh tests/test-agents.py tests/test-skills-gemini.py \
             tests/test-references.py tests/test-router.py freshness-check.py \
             tests/test-inventory.py tests/test-cartographie-scripts.py \
-            tests/test-usage.py tests/test-sync-template.py
+            tests/test-usage.py tests/test-sync-template.py tests/test-micro.py
 
       - name: Test de scrub-check lui-même
         run: bash tests/test-scrub-check.sh
@@ -45,6 +45,9 @@ jobs:
 
       - name: Usage des skills et agents
         run: python3 tests/test-usage.py
+
+      - name: Rappel des plans micro-dev
+        run: python3 tests/test-micro.py
 
       - name: Scripts de cartographie
         run: |

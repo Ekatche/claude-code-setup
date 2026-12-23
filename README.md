@@ -176,6 +176,7 @@ python3 tests/test-references.py
 python3 tests/test-router.py
 python3 tests/test-inventory.py
 python3 tests/test-usage.py
+python3 tests/test-micro.py
 python3 tests/test-sync-template.py
 uv run --with 'markdown>=3.5' python tests/test-cartographie-scripts.py
 ```
