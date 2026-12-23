@@ -1,0 +1,87 @@
+# Local simulators, added to compose.yaml. Nothing here reaches a real service: the scheduler
+# is on an internal network only, so it has no route out of the host.
+
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${DEV_DB_PASSWORD:-dev-only-password}
+    ports:
+      - "127.0.0.1:${DEV_DB_PORT:-5432}:5432"
+    networks: [sim, default]
+
+  scheduler:
+    # These take precedence over `.env`: the simulators, fake credentials, no write.
+    environment:
+      SYNC_ENV: dev
+      SYNC_WRITE_MODE: dry_run
+      HUBSPOT_ACCESS_TOKEN: dev-only-fake-token
+      HUBSPOT_PORTAL_ID: "1"
+      DATABASE_URL: postgresql://sync:${DEV_DB_PASSWORD:-dev-only-password}@db:5432/sync
+      FILE_TRANSPORT: sftp
+      FILE_ROOT: .
+      SFTP_HOST: sftp
+      SFTP_PORT: "2222"
+      SFTP_USERNAME: transport
+      SFTP_PASSWORD: ${DEV_SFTP_PASSWORD:-dev-only-password}
+      SFTP_PRIVATE_KEY_PATH: ""
+      SFTP_KNOWN_HOSTS_PATH: /run/sftp/known_hosts
+      ERP_BASE_URL: http://erp-stub:8080
+      ERP_API_TOKEN: ""
+    depends_on:
+      sftp:
+        condition: service_healthy
+      erp-stub:
+        condition: service_healthy
+    volumes:
+      - sftp-known-hosts:/run/sftp:ro
+    networks: [sim]
+
+  sftp:
+    # See sftp/README.md.
+    image: lscr.io/linuxserver/openssh-server:10.3_p1-r2-ls248
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      USER_NAME: transport
+      PASSWORD_ACCESS: "true"
+      USER_PASSWORD: ${DEV_SFTP_PASSWORD:-dev-only-password}
+    volumes:
+      - ./sftp/init.sh:/custom-cont-init.d/init.sh:ro
+      - ./sftp/incoming:/seed:ro
+      - sftp-config:/config
+      - sftp-known-hosts:/shared
+    ports:
+      - "127.0.0.1:${DEV_SFTP_PORT:-2222}:2222"
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /shared/known_hosts && nc -z 127.0.0.1 2222"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [sim, default]
+
+  erp-stub:
+    image: python:3.13-slim
+    user: "65534:65534"
+    command: ["python", "/srv/server.py"]
+    volumes:
+      - ./erp-stub/server.py:/srv/server.py:ro
+    ports:
+      - "127.0.0.1:${DEV_ERP_PORT:-8080}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [sim, default]
+
+networks:
+  sim:
+    internal: true
+
+volumes:
+  sftp-config:
+  sftp-known-hosts:

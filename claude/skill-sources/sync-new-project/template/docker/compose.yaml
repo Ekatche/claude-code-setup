@@ -1,0 +1,45 @@
+# The stack as deployed: the state database and the scheduler. No published port.
+# Run it through the Makefile, which reads the variables of `.env`.
+name: client-sync
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sync
+      POSTGRES_DB: sync
+      # Left empty, Postgres refuses to initialise.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server of the initialisation listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sync", "-d", "sync"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  scheduler:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    depends_on:
+      db:
+        condition: service_healthy
+    # On SIGTERM the scheduler waits for the running flows.
+    stop_grace_period: 60s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys; sys.exit(b'scheduler' not in open('/proc/1/cmdline', 'rb').read())"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  db-data:
