@@ -239,7 +239,7 @@ def _replay(project: _Project, flow: Flow, *, apply: bool) -> int:
     )
     print(
         f"{_describe(result.summary)} replayed={result.replayed} "
-        f"expired={result.expired} pending={result.pending}"
+        f"expired={result.expired} superseded={result.superseded} pending={result.pending}"
     )
     return _FAILED if result.summary.status == "failed" else 0
 

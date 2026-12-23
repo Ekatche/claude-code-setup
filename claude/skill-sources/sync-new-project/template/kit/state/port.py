@@ -1,12 +1,14 @@
 """State store port and its value objects. No I/O."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
 RunStatus = Literal["success", "partial", "failed"]
-DeadLetterStatus = Literal["pending", "replayed", "expired"]
+DeadLetterStatus = Literal["pending", "replayed", "expired", "superseded"]
+# The record was created but has no known id: only a person may close its dead letter.
+UNKNOWN_ID = "missing_target_id"
 
 
 def require_utc(value: datetime) -> datetime:
@@ -36,7 +38,8 @@ class DeadLetter:
         key: Reconciliation key, `None` when the record has none.
         reason: Stable code of the rejection.
         source_ref: Opaque pointer built by the source adapter, used to read the record again.
-        status: `pending` until the record is replayed or can no longer be.
+        status: `pending` until the record is replayed or can no longer be, or a newer value
+            of its key supersedes it.
         created_at: When the record was first rejected.
         closed_at: When the dead letter left `pending`.
     """
@@ -143,9 +146,12 @@ class StateStore(Protocol):
     def add_dead_letter(self, flow_id: str, key: str | None, reason: str, source_ref: str) -> int:
         """Record a rejected record.
 
+        A pending dead letter with this `flow_id` and `source_ref` takes the new reason and
+        the new key instead of a second one being added. A `None` key keeps the known one,
+        and the reason `UNKNOWN_ID` is never replaced.
+
         Returns:
-            The id of the new dead letter, or of the pending one that already has this
-            `flow_id` and `source_ref`, which is left unchanged.
+            The id of the new dead letter, or of the pending one.
         """
         ...
 
@@ -169,12 +175,30 @@ class StateStore(Protocol):
         """
         ...
 
+    def supersede_dead_letters(
+        self, flow_id: str, written: Mapping[str, str], *, keep: Collection[str] = ()
+    ) -> None:
+        """Close as `superseded` the pending dead letters a newer value makes obsolete.
+
+        Args:
+            flow_id: Flow of the dead letters.
+            written: Source ref that holds the newest value of each key.
+            keep: Source refs whose dead letters stay pending whatever their key.
+
+        A dead letter of a key of `written`, from another ref, is closed, unless its reason
+        is `UNKNOWN_ID`. One without key is never closed.
+        """
+        ...
+
     def record_run(self, summary: RunSummary) -> None:
         """Append a run to the journal."""
         ...
 
-    def last_run(self, flow_id: str) -> RunSummary | None:
-        """Return the most recently recorded run of a flow, `None` if it never ran."""
+    def last_run(self, flow_id: str, *, applied_only: bool = False) -> RunSummary | None:
+        """Return the most recently recorded run of a flow, `None` if there is none.
+
+        With `applied_only`, dry runs are ignored.
+        """
         ...
 
     def seen_file(self, flow_id: str, digest: str) -> bool:

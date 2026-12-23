@@ -155,14 +155,50 @@ def check_dead_letter_is_listed_until_closed(store: StateStore) -> None:
 def check_pending_dead_letter_is_not_duplicated(store: StateStore) -> None:
     first = store.add_dead_letter("contacts", "A1", "missing_required_field", "a.csv:2")
 
-    assert store.add_dead_letter("contacts", "A1", "invalid_value", "a.csv:2") == first
-    assert [letter.reason for letter in store.list_dead_letters("contacts")] == [
-        "missing_required_field"
-    ]
+    assert store.add_dead_letter("contacts", "A1", "missing_required_field", "a.csv:2") == first
+    assert store.add_dead_letter("contacts", "A2", "invalid_value", "a.csv:2") == first
+    [letter] = store.list_dead_letters("contacts")
+    assert (letter.key, letter.reason) == ("A2", "invalid_value")
+    assert store.add_dead_letter("contacts", None, "write_back_refused", "a.csv:2") == first
+    assert store.list_dead_letters("contacts")[0].key == "A2"
     assert store.add_dead_letter("companies", "A1", "invalid_value", "a.csv:2") != first
 
     store.mark_replayed(first)
     assert store.add_dead_letter("contacts", "A1", "invalid_value", "a.csv:2") != first
+
+
+def check_missing_target_id_is_never_replaced_nor_superseded(store: StateStore) -> None:
+    store.add_dead_letter("contacts", "A1", "invalid_value", "a.csv:2")
+    store.add_dead_letter("contacts", "A1", "missing_target_id", "a.csv:2")
+    store.add_dead_letter("contacts", "A1", "invalid_value", "a.csv:2")
+
+    store.supersede_dead_letters("contacts", {"A1": "b.csv:2"})
+
+    [letter] = store.list_dead_letters("contacts")
+    assert letter.reason == "missing_target_id"
+
+
+def check_a_written_key_supersedes_its_other_letters(store: StateStore) -> None:
+    for flow_id, key, ref in (
+        ("contacts", "A1", "old"),
+        ("contacts", "A1", "written"),
+        ("contacts", "A1", "kept"),
+        ("contacts", "A2", "other-key"),
+        ("contacts", None, "no-key"),
+        ("companies", "A1", "other-flow"),
+    ):
+        store.add_dead_letter(flow_id, key, "invalid_value", ref)
+
+    store.supersede_dead_letters("contacts", {"A1": "written"}, keep=["kept"])
+
+    closed = [
+        letter
+        for letter in store.list_dead_letters("contacts", pending_only=False)
+        if letter.status != "pending"
+    ]
+    assert [(letter.source_ref, letter.status) for letter in closed] == [("old", "superseded")]
+    assert closed[0].closed_at is not None
+    assert len(store.list_dead_letters("companies")) == 1
 
 
 def check_closing_a_dead_letter_needs_a_pending_one(store: StateStore) -> None:
@@ -208,6 +244,7 @@ def check_last_run_is_the_latest_recorded(store: StateStore) -> None:
     store.record_run(second)
 
     assert store.last_run("contacts") == second
+    assert store.last_run("contacts", applied_only=True) == first
     assert store.last_run("companies") is None
 
 
@@ -250,6 +287,8 @@ CHECKS: tuple[Callable[[StateStore], None], ...] = (
     check_dead_letter_is_listed_until_closed,
     check_pending_dead_letter_is_not_duplicated,
     check_closing_a_dead_letter_needs_a_pending_one,
+    check_missing_target_id_is_never_replaced_nor_superseded,
+    check_a_written_key_supersedes_its_other_letters,
     check_last_run_is_the_latest_recorded,
     check_file_is_seen_once_remembered,
     check_write_back_is_pending_until_cleared,

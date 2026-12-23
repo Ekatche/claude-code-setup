@@ -40,11 +40,16 @@ def chained_after(flows: FlowsFile, flow_id: str) -> list[str]:
     ]
 
 
-def ready_to_run(flow: Flow, state: StateStore, *, now: datetime) -> bool:
-    """Tell whether every flow named in `after` ran recently enough without failing."""
+def ready_to_run(
+    flow: Flow, state: StateStore, *, now: datetime, applied_only: bool = False
+) -> bool:
+    """Tell whether every flow named in `after` ran recently enough without failing.
+
+    With `applied_only`, dry runs are no evidence, neither of success nor of failure.
+    """
     oldest = now - timedelta(seconds=flow.after_max_age_seconds)
     for upstream in flow.after:
-        last = state.last_run(upstream)
+        last = state.last_run(upstream, applied_only=applied_only)
         if last is None or last.status == "failed" or last.finished_at < oldest:
             return False
     return True

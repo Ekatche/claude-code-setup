@@ -1,5 +1,8 @@
 import json
 import shutil
+import signal
+import threading
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -10,7 +13,8 @@ from client_sync.entrypoints import composition
 from kit.cli import main
 from kit.contracts.models import Flow, MappingFile
 from kit.errors import TransportError
-from kit.runner.ports import RejectedItem, SourceItem
+from kit.mapping.engine import MappedRecord
+from kit.runner.ports import RejectedItem, SourceItem, WriteOutcome
 from kit.scheduler import service
 from kit.state.memory import InMemoryStateStore
 from kit.state.port import DeadLetter, StateStore
@@ -19,6 +23,7 @@ from tests.helpers import edit_yaml
 from tests.kit.fakes import FakeSource, FakeTarget, item
 
 FLOW = "acme-companies-to-hubspot"
+DEALS = "hubspot-deals-to-acme"
 APPLY = {"SYNC_WRITE_MODE": "apply"}
 
 
@@ -199,7 +204,7 @@ def test_replay_marks_what_passed_and_expires_what_is_gone(
 
     assert main(["replay", FLOW, "--apply"], APPLY) == 0
 
-    assert "replayed=1 expired=1 pending=1" in capsys.readouterr().out
+    assert "replayed=1 expired=1 superseded=0 pending=1" in capsys.readouterr().out
     assert [letter.status for letter in closed_letters(state)] == ["replayed", "pending", "expired"]
     assert [record.key for record in adapters.to_target.writes[0]] == ["C1", "C2"]
     assert state.get_cursor(FLOW) is None
@@ -281,3 +286,147 @@ def test_the_events_of_a_run_are_json_lines(
 
     first = capsys.readouterr().out.splitlines()[0]
     assert json.loads(first)["event"] == "flow_run"
+
+
+def statuses(state: InMemoryStateStore) -> list[tuple[str, str]]:
+    return [(letter.source_ref, letter.status) for letter in closed_letters(state)]
+
+
+def written_names(adapters: Adapters) -> list[object]:
+    return [record.values["name"] for batch in adapters.to_target.writes for record in batch]
+
+
+def test_a_replay_keeps_the_newest_letter_of_a_key(
+    adapters: Adapters, state: InMemoryStateStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state.add_dead_letter(FLOW, "C1", "refused", "old")
+    state.add_dead_letter(FLOW, "C1", "refused", "new")
+    adapters.from_source.items = [
+        item("C1", "old", company_name="Old"),
+        item("C1", "new", company_name="New"),
+    ]
+
+    assert main(["replay", FLOW, "--apply"], APPLY) == 0
+
+    assert written_names(adapters) == ["New"]
+    assert statuses(state) == [("old", "superseded"), ("new", "replayed")]
+    assert "replayed=1 expired=0 superseded=1 pending=0" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("already_current", [False, True])
+def test_a_later_run_supersedes_the_letter_of_an_older_row(
+    adapters: Adapters, state: InMemoryStateStore, already_current: bool
+) -> None:
+    adapters.from_source.items = [item("C1", "newer", company_name="New")]
+    if already_current:  # the newer export then changes nothing in the target
+        assert main(["run", FLOW, "--apply"], APPLY) == 0
+    state.add_dead_letter(FLOW, "C1", "refused", "old")
+
+    assert main(["run", FLOW, "--apply"], APPLY) == 0
+    adapters.from_source.items = [item("C1", "old", company_name="Old")]
+    assert main(["replay", FLOW, "--apply"], APPLY) == 0
+
+    assert statuses(state) == [("old", "superseded")]
+    assert written_names(adapters) == ["New"]
+
+
+def test_a_dry_run_supersedes_nothing(adapters: Adapters, state: InMemoryStateStore) -> None:
+    state.add_dead_letter(FLOW, "C1", "refused", "old")
+
+    assert main(["run", FLOW], APPLY) == 0
+
+    assert statuses(state) == [("old", "pending")]
+
+
+def test_a_duplicate_row_of_the_same_run_stays_pending(
+    adapters: Adapters, state: InMemoryStateStore
+) -> None:
+    adapters.from_source.items = [company("C1", "a"), company("C1", "b")]
+
+    assert main(["run", FLOW, "--apply"], APPLY) == 0
+
+    assert pending(state) == [("b", "duplicate_key_in_batch")]
+
+
+class NoIdTarget(FakeTarget):
+    """Target that creates the record and gives no id back."""
+
+    def write(
+        self, records: Sequence[MappedRecord], operations: frozenset[str]
+    ) -> list[WriteOutcome]:
+        self.writes.append(list(records))
+        return [WriteOutcome(record.key, None, True, None) for record in records]
+
+
+def test_a_replay_that_gets_no_target_id_leaves_the_letter_for_a_person(
+    adapters: Adapters, state: InMemoryStateStore
+) -> None:
+    state.add_dead_letter(DEALS, None, "refused", "1")
+    row: dict[str, str | None] = {"acme_order_id": None, "dealname": "Deal", "amount": "1"}
+    adapters.from_source.items = [SourceItem("1", row)]
+    adapters.to_target = NoIdTarget()
+
+    for _ in range(2):
+        assert main(["replay", DEALS, "--apply"], APPLY) == 0
+
+    [letter] = state.list_dead_letters(DEALS, pending_only=False)
+    assert (letter.status, letter.reason) == ("pending", "missing_target_id")
+    assert len(adapters.to_target.writes) == 1
+
+
+class InFlightScheduler:
+    """Scheduler stopped twice while a job is writing, as APScheduler 3 behaves."""
+
+    def __init__(self) -> None:
+        self.running = False
+        self.jobs: list[tuple[Callable[..., None], list[str]]] = []
+        self.writing = threading.Event()
+        self.release = threading.Event()
+        self.stopping = threading.Event()
+        self.stopped = threading.Event()
+        self.job = threading.Thread()
+
+    def add_job(self, func: Callable[..., None], *, args: list[str], **options: object) -> None:
+        self.jobs.append((func, args))
+
+    def start(self) -> None:
+        self.running = True
+        func, args = self.jobs[0]
+        self.job = threading.Thread(target=func, args=args, daemon=True)
+        self.job.start()
+        assert self.writing.wait(5)
+        signal.raise_signal(signal.SIGTERM)
+        assert self.stopping.wait(5)
+        signal.raise_signal(signal.SIGTERM)
+        self.release.set()
+        assert self.stopped.wait(5)
+
+    def shutdown(self, wait: bool = True) -> None:
+        self.running = False  # set before the executors are waited for
+        self.stopping.set()
+        self.job.join(5)
+        self.stopped.set()
+
+
+def test_a_second_stop_signal_leaves_the_running_flow_its_clients(
+    adapters: Adapters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scheduler = InFlightScheduler()
+    closed_during_write: list[int] = []
+
+    def write_slowly() -> None:
+        scheduler.writing.set()
+        scheduler.release.wait(5)
+        closed_during_write.append(adapters.closed)
+
+    adapters.to_target.on_write = write_slowly
+    monkeypatch.setattr(service, "BlockingScheduler", lambda: scheduler)
+
+    try:
+        assert main(["scheduler"], APPLY) == 0
+    finally:
+        scheduler.release.set()
+        scheduler.job.join(5)
+
+    assert closed_during_write == [0]
+    assert adapters.closed == 1

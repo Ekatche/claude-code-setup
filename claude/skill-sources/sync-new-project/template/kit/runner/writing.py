@@ -35,6 +35,7 @@ class Tally:
     rejected: int = 0
     refused: int = 0  # dead letters of write-backs: not rows, so outside the abort ratio
     failed: list[str] = field(default_factory=list)  # refs sent to the dead letters
+    unchanged: dict[str, str] = field(default_factory=dict)  # key to the ref that confirms it
 
     def refuse(self, refs: Sequence[str]) -> None:
         """Count records whose write-back became a dead letter."""
@@ -93,7 +94,16 @@ def _settle(run: Run, batch: list[Pending], outcomes: Sequence[WriteOutcome]) ->
     run.tally.refuse(write_back.save_due(run.flow.id, creations, run.state))
     run.state.save_hashes(run.scope, {entry.identity: entry.digest for entry, _ in done})
     run.tally.written += len(done)
+    supersede(run, {entry.record.key: entry.ref for entry, _ in done if entry.record.key})
     run.tally.refuse(write_back.deliver(run.flow.id, creations, run.source, run.state))
+
+
+def supersede(run: Run, current: dict[str, str]) -> None:
+    """Close the dead letters older than the value the target now holds for these keys.
+
+    The records this run rejected keep theirs, whatever their key.
+    """
+    run.state.supersede_dead_letters(run.flow.id, current, keep=run.tally.failed)
 
 
 def _creations(run: Run, done: list[tuple[Pending, WriteOutcome]]) -> list[write_back.Creation]:

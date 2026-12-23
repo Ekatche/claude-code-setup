@@ -15,7 +15,7 @@ from kit.runner.ports import RecordSource, RecordTarget, RejectedItem, SourceIte
 from kit.runner.report import report_run, report_window_capped, report_write_back_pending
 from kit.runner.window import ReadWindow, read_window
 from kit.runner.write_mode import WriteMode
-from kit.runner.writing import Pending, Run, write_batch
+from kit.runner.writing import Pending, Run, supersede, write_batch
 from kit.state.port import RunStatus, RunSummary, StateStore, require_utc
 
 LEASE_SECONDS = 3600
@@ -152,6 +152,7 @@ def _execute(
     if run.write_mode == "dry_run":
         run.tally.written = len(pending)
         return _finished_status(run), None
+    supersede(run, run.tally.unchanged)
     for start in range(0, len(pending), BATCH_SIZE):
         write_batch(run, pending[start : start + BATCH_SIZE])
         _renew(run)
@@ -201,6 +202,8 @@ def _screen(
             run.tally.skipped += 1
         elif run.state.last_hash(run.scope, result.identity) == result.digest:
             run.tally.skipped += 1
+            if result.record.key is not None:
+                run.tally.unchanged[result.record.key] = result.ref
         else:
             pending.append(result)
     run.tally.rejected = len(rejections)

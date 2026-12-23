@@ -1,16 +1,22 @@
 """State store in Postgres, shared by every process of a project."""
 
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
-from importlib import resources
 
 import psycopg
 from psycopg.rows import TupleRow
 
 from kit.errors import TransportError
-from kit.state.port import DeadLetter, DeadLetterStatus, RunSummary, require_utc
+from kit.state.migrate import apply_migrations
+from kit.state.port import (
+    UNKNOWN_ID,
+    DeadLetter,
+    DeadLetterStatus,
+    RunSummary,
+    require_utc,
+)
 
 # Bounds so that a blocked or half-open database fails a run instead of hanging its worker.
 # libpq ignores the TCP settings a platform does not support.
@@ -42,16 +48,7 @@ class PostgresStateStore:
 
     def ensure_schema(self) -> None:
         """Apply, in file-name order, the migrations not applied yet."""
-        with self._transaction() as connection:
-            _lock_migrations(connection)
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS sync_schema_migration ("
-                "name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
-            )
-        folder = resources.files("kit.state").joinpath("migrations")
-        scripts = {entry.name: entry for entry in folder.iterdir() if entry.name.endswith(".sql")}
-        for name in sorted(scripts):
-            self._apply_migration(name, scripts[name].read_bytes())
+        apply_migrations(self._transaction)
 
     def get_cursor(self, flow_id: str) -> datetime | None:
         """See `StateStore.get_cursor`."""
@@ -123,15 +120,17 @@ class PostgresStateStore:
 
     def add_dead_letter(self, flow_id: str, key: str | None, reason: str, source_ref: str) -> int:
         """See `StateStore.add_dead_letter`."""
-        # The no-op update makes RETURNING give the id of the pending row on conflict.
+        # On conflict the pending row is updated, so RETURNING gives its id.
         with self._transaction() as connection:
             row = connection.execute(
                 "INSERT INTO sync_dead_letter (flow_id, key, reason, source_ref) "
                 "VALUES (%s, %s, %s, %s) "
                 "ON CONFLICT (flow_id, source_ref) WHERE status = 'pending' "
-                "DO UPDATE SET flow_id = EXCLUDED.flow_id "
+                "DO UPDATE SET key = COALESCE(EXCLUDED.key, sync_dead_letter.key), "
+                "reason = CASE WHEN sync_dead_letter.reason = %s "
+                "THEN sync_dead_letter.reason ELSE EXCLUDED.reason END "
                 "RETURNING id",
-                (flow_id, key, reason, source_ref),
+                (flow_id, key, reason, source_ref, UNKNOWN_ID),
             ).fetchone()
         if row is None:
             raise TransportError("state store: dead letter insert returned no id")
@@ -156,6 +155,21 @@ class PostgresStateStore:
         """See `StateStore.mark_expired`."""
         self._close(dead_letter_id, "expired")
 
+    def supersede_dead_letters(
+        self, flow_id: str, written: Mapping[str, str], *, keep: Collection[str] = ()
+    ) -> None:
+        """See `StateStore.supersede_dead_letters`."""
+        if not written:
+            return
+        kept = list(keep)
+        with self._transaction() as connection:
+            connection.cursor().executemany(
+                "UPDATE sync_dead_letter SET status = 'superseded', closed_at = now() "
+                "WHERE flow_id = %s AND key = %s AND source_ref <> %s "
+                "AND status = 'pending' AND reason <> %s AND NOT source_ref = ANY(%s)",
+                [(flow_id, key, ref, UNKNOWN_ID, kept) for key, ref in sorted(written.items())],
+            )
+
     def record_run(self, summary: RunSummary) -> None:
         """See `StateStore.record_run`."""
         with self._transaction() as connection:
@@ -176,14 +190,15 @@ class PostgresStateStore:
                 ),
             )
 
-    def last_run(self, flow_id: str) -> RunSummary | None:
+    def last_run(self, flow_id: str, *, applied_only: bool = False) -> RunSummary | None:
         """See `StateStore.last_run`."""
         with self._transaction() as connection:
             row = connection.execute(
                 "SELECT flow_id, started_at, finished_at, status, read, written, "
                 "skipped_unchanged, rejected, dry_run "
-                "FROM sync_run WHERE flow_id = %s ORDER BY id DESC LIMIT 1",
-                (flow_id,),
+                "FROM sync_run WHERE flow_id = %s AND NOT (dry_run AND %s) "
+                "ORDER BY id DESC LIMIT 1",
+                (flow_id, applied_only),
             ).fetchone()
         return None if row is None else RunSummary(*row)
 
@@ -230,17 +245,6 @@ class PostgresStateStore:
                 "DELETE FROM sync_write_back WHERE flow_id = %s AND ref = %s", (flow_id, ref)
             )
 
-    def _apply_migration(self, name: str, script: bytes) -> None:
-        with self._transaction() as connection:
-            _lock_migrations(connection)
-            applied = connection.execute(
-                "SELECT 1 FROM sync_schema_migration WHERE name = %s", (name,)
-            ).fetchone()
-            if applied is not None:
-                return
-            connection.execute(script)
-            connection.execute("INSERT INTO sync_schema_migration (name) VALUES (%s)", (name,))
-
     def _close(self, dead_letter_id: int, status: DeadLetterStatus) -> None:
         with self._transaction() as connection:
             closed = connection.execute(
@@ -276,8 +280,3 @@ class PostgresStateStore:
             raise TransportError(
                 f"state store: {type(error).__name__} (SQLSTATE {error.sqlstate})"
             ) from None
-
-
-def _lock_migrations(connection: psycopg.Connection[TupleRow]) -> None:
-    """Serialize processes that start together, until the transaction ends."""
-    connection.execute("SELECT pg_advisory_xact_lock(hashtext('sync_schema_migration'))")

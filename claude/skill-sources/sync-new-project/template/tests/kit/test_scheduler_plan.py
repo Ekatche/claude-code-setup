@@ -27,9 +27,16 @@ def flows(*entries: Flow) -> FlowsFile:
     return FlowsFile(version=1, flows=entries)
 
 
-def ran(state: InMemoryStateStore, flow_id: str, status: RunStatus, age: int = 0) -> None:
+def ran(
+    state: InMemoryStateStore,
+    flow_id: str,
+    status: RunStatus,
+    age: int = 0,
+    *,
+    dry_run: bool = False,
+) -> None:
     end = NOW - timedelta(seconds=age)
-    state.record_run(RunSummary(flow_id, end, end, status, 0, 0, 0, 0, False))
+    state.record_run(RunSummary(flow_id, end, end, status, 0, 0, 0, 0, dry_run))
 
 
 def test_only_enabled_scheduled_flows_with_a_cron_give_a_job() -> None:
@@ -104,3 +111,25 @@ def test_weekdays_keep_their_crontab_meaning(field: str, names: str) -> None:
 def test_a_weekday_field_crontab_would_refuse_is_refused(field: str) -> None:
     with pytest.raises(ValueError):
         weekday_names(field)
+
+
+@pytest.mark.parametrize(
+    ("applied", "dry", "applied_only", "ready"),
+    [
+        (None, "success", True, False),
+        (None, "success", False, True),
+        ("success", "failed", True, True),
+        ("success", "failed", False, False),
+        ("failed", "success", True, False),
+    ],
+)
+def test_an_applying_scheduler_counts_applied_runs_only(
+    applied: RunStatus | None, dry: RunStatus, applied_only: bool, ready: bool
+) -> None:
+    state = InMemoryStateStore(Clock())
+    if applied is not None:
+        ran(state, "first", applied, 60)
+    ran(state, "first", dry, dry_run=True)
+    second = flow("second", after=["first"])
+
+    assert ready_to_run(second, state, now=NOW, applied_only=applied_only) is ready

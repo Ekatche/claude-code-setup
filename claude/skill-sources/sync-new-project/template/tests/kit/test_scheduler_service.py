@@ -1,6 +1,7 @@
 import json
 import signal
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -49,7 +50,7 @@ def events(output: str) -> list[dict[str, Any]]:
 def test_chained_flows_follow_a_run_that_succeeded(status: RunStatus, ran: list[str]) -> None:
     runs = Runs(status)
 
-    service.Dispatcher(CHAIN, runs.state, runs).tick("first")
+    service.Dispatcher(CHAIN, runs.state, runs, applied_only=False).tick("first")
 
     assert runs.ran == ran
 
@@ -60,7 +61,7 @@ def test_a_tick_is_skipped_while_the_upstream_has_not_run(
     runs = Runs()
     contracts = flows(flow("first"), flow("second", after=["first"]))
 
-    service.Dispatcher(contracts, runs.state, runs).tick("second")
+    service.Dispatcher(contracts, runs.state, runs, applied_only=False).tick("second")
 
     assert runs.ran == []
     assert events(capsys.readouterr().out)[0]["event"] == "tick_skipped"
@@ -70,7 +71,7 @@ def test_a_run_that_raises_is_logged_with_its_code(capsys: pytest.CaptureFixture
     def failing(flow_id: str) -> RunSummary:
         raise TransportError("state store: OperationalError")
 
-    service.Dispatcher(CHAIN, Runs().state, failing).tick("first")
+    service.Dispatcher(CHAIN, Runs().state, failing, applied_only=False).tick("first")
 
     [event] = events(capsys.readouterr().out)
     assert (event["event"], event["flow_id"]) == ("flow_failed", "first")
@@ -81,7 +82,7 @@ def test_an_unexpected_error_is_logged_by_type_only(capsys: pytest.CaptureFixtur
     def failing(flow_id: str) -> RunSummary:
         raise RuntimeError("Acme Corp 0100000000")
 
-    service.Dispatcher(CHAIN, Runs().state, failing).tick("first")
+    service.Dispatcher(CHAIN, Runs().state, failing, applied_only=False).tick("first")
 
     output = capsys.readouterr().out
     assert events(output)[0]["code"] == "RuntimeError"
@@ -90,7 +91,7 @@ def test_an_unexpected_error_is_logged_by_type_only(capsys: pytest.CaptureFixtur
 
 def test_nothing_starts_once_the_scheduler_is_stopping() -> None:
     runs = Runs()
-    dispatcher = service.Dispatcher(CHAIN, runs.state, runs)
+    dispatcher = service.Dispatcher(CHAIN, runs.state, runs, applied_only=False)
 
     dispatcher.stop()
     dispatcher.tick("first")
@@ -113,7 +114,7 @@ def test_one_flow_never_overlaps_itself() -> None:
         now = datetime.now(UTC)
         return RunSummary(flow_id, now, now, "failed", 0, 0, 0, 0, True)
 
-    dispatcher = service.Dispatcher(CHAIN, state, slow)
+    dispatcher = service.Dispatcher(CHAIN, state, slow, applied_only=False)
     threads = [threading.Thread(target=dispatcher.tick, args=("first",)) for _ in range(2)]
     threads[0].start()
     running.wait(5)
@@ -163,11 +164,13 @@ class FakeScheduler:
 
     def __init__(self) -> None:
         self.jobs: list[tuple[list[str], dict[str, Any]]] = []
+        self.funcs: list[Callable[..., None]] = []
         self.running = False
         self.shut_down = threading.Event()
         FakeScheduler.instance = self
 
-    def add_job(self, func: object, **options: Any) -> None:
+    def add_job(self, func: Callable[..., None], **options: Any) -> None:
+        self.funcs.append(func)
         self.jobs.append((options["args"], options))
 
     def start(self) -> None:
@@ -192,3 +195,24 @@ def test_sigterm_waits_for_the_running_flow(monkeypatch: pytest.MonkeyPatch) -> 
     assert (options["max_instances"], options["coalesce"]) == (1, True)
     assert FakeScheduler.instance.shut_down.is_set()
     assert signal.getsignal(signal.SIGTERM) == before
+
+
+@pytest.mark.parametrize(("mode", "ran"), [("apply", []), ("dry_run", ["second"])])
+def test_the_write_mode_decides_which_upstream_runs_count(
+    mode: str, ran: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = Runs()
+    runs("first")  # a dry run
+    runs.ran.clear()
+    contracts = flows(flow("first"), flow("second", after=["first"]))
+
+    class Ticking(FakeScheduler):
+        def start(self) -> None:
+            self.funcs[1](*self.jobs[1][0])
+
+    monkeypatch.setattr(service, "BlockingScheduler", Ticking)
+    settings = Settings.from_env({"SYNC_WRITE_MODE": mode})
+
+    service.run_scheduler(contracts, settings, state=runs.state, run_one=runs)
+
+    assert runs.ran == ran

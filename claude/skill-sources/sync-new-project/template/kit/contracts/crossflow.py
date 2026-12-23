@@ -1,7 +1,6 @@
 """Rules that involve several flows. Pure functions, each returning problems."""
 
 from collections.abc import Sequence
-from graphlib import CycleError, TopologicalSorter
 from itertools import combinations
 
 from kit.contracts.models import FieldRule, Flow, MappingFile
@@ -9,26 +8,14 @@ from kit.contracts.models import FieldRule, Flow, MappingFile
 LoadedFlow = tuple[Flow, MappingFile]
 
 
-def check_flow_graph(flows: Sequence[Flow]) -> list[str]:
-    """Check that flow ids are unique and `after` names known flows without a cycle."""
+def check_unique_ids(flows: Sequence[Flow]) -> list[str]:
+    """Check that flow ids are unique."""
     ids = [flow.id for flow in flows]
-    problems = [
+    return [
         f"flows.yaml: duplicate flow id '{name}'"
         for name in sorted(set(ids))
         if ids.count(name) > 1
     ]
-    graph: dict[str, set[str]] = {name: set() for name in ids}
-    for flow in flows:
-        for upstream in flow.after:
-            if upstream in graph:
-                graph[flow.id].add(upstream)
-            else:
-                problems.append(f"flows.yaml: flow '{flow.id}': after: unknown flow '{upstream}'")
-    try:
-        TopologicalSorter(graph).prepare()
-    except CycleError as error:
-        problems.append(f"flows.yaml: cycle in after: {' -> '.join(error.args[1])}")
-    return problems
 
 
 def check_shared_objects(loaded: Sequence[LoadedFlow]) -> list[str]:

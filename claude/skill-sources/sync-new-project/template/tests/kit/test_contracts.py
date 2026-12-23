@@ -36,6 +36,7 @@ def test_committed_schemas_match_the_models(tmp_path: Path) -> None:
         (lambda f: f["flows"][0]["trigger"].update(cron="* * *"), "cron"),
         (lambda f: f["flows"][1].update(after=["no-such-flow"]), "no-such-flow"),
         (lambda f: f["flows"][0].update(after=["hubspot-deals-to-acme"]), "cycle"),
+        (lambda f: f["flows"][0].update(after=[FIRST]), f"'{FIRST}': after: names itself"),
         (lambda f: f["flows"][0].update(mapping="mappings/missing.yaml"), "missing.yaml"),
         (lambda f: f["flows"].append(dict(f["flows"][0])), "duplicate"),
         (lambda f: f["flows"][0].update(surprise=1), "surprise"),
@@ -56,6 +57,23 @@ def test_invalid_flows_are_reported_not_raised(
     edit_yaml(project_copy / "flows.yaml", mutation)
     problems = validate_project(project_copy)
     assert problems and any(expected in p for p in problems)
+
+
+def test_loading_flows_refuses_every_bad_after_entry_with_its_flow(project_copy: Path) -> None:
+    def break_after(document: Any) -> None:
+        document["flows"][0]["after"] = ["no-such-flow", FIRST]
+        document["flows"][1]["after"] = ["typo"]
+
+    edit_yaml(project_copy / "flows.yaml", break_after)
+
+    with pytest.raises(ContractError) as raised:
+        load_flows(project_copy / "flows.yaml")
+
+    assert raised.value.problems == [
+        f"flows.yaml: flow '{FIRST}': after: unknown flow 'no-such-flow'",
+        f"flows.yaml: flow '{FIRST}': after: names itself",
+        "flows.yaml: flow 'hubspot-deals-to-acme': after: unknown flow 'typo'",
+    ]
 
 
 def test_mapping_must_name_its_flow_and_known_transforms(project_copy: Path) -> None:

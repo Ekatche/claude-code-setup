@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from kit.errors import RowRejected
 from kit.runner.ports import RecordSource
-from kit.state.port import StateStore
+from kit.state.port import UNKNOWN_ID, StateStore
 
 
 @dataclass(frozen=True)
@@ -28,7 +28,7 @@ def save_due(flow_id: str, creations: Sequence[Creation], state: StateStore) -> 
     missing: list[str] = []
     for creation in creations:
         if creation.target_id is None:
-            state.add_dead_letter(flow_id, creation.key, "missing_target_id", creation.ref)
+            state.add_dead_letter(flow_id, creation.key, UNKNOWN_ID, creation.ref)
             missing.append(creation.ref)
         else:
             state.save_write_back(flow_id, creation.ref, creation.target_id)

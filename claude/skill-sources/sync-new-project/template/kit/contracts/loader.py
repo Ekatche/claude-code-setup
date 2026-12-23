@@ -7,7 +7,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 from yaml.constructor import ConstructorError
 
-from kit.contracts.crossflow import LoadedFlow, check_flow_graph, check_shared_objects
+from kit.contracts.crossflow import LoadedFlow, check_shared_objects, check_unique_ids
 from kit.contracts.models import Flow, FlowsFile, MappingFile
 from kit.errors import ContractError
 from kit.mapping import transforms
@@ -75,7 +75,7 @@ def validate_project(root: Path) -> list[str]:
         flows = _load(root / "flows.yaml", FlowsFile, "flows.yaml").flows
     except ContractError as error:
         return error.problems
-    problems = check_flow_graph(flows)
+    problems = check_unique_ids(flows)
     loaded: list[LoadedFlow] = []
     for flow in flows:
         try:
@@ -116,10 +116,18 @@ def _load[ModelT: BaseModel](path: Path, model: type[ModelT], name: str) -> Mode
     except ValidationError as error:
         raise ContractError(
             [
-                f"{name}: {'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                line
                 for item in error.errors(include_url=False, include_input=False)
+                for line in _problem_lines(name, item["loc"], item["msg"])
             ]
         ) from error
+
+
+def _problem_lines(name: str, loc: tuple[int | str, ...], message: str) -> list[str]:
+    """Name one validation error; a whole-file check gives one line per problem it found."""
+    if loc:
+        return [f"{name}: {'.'.join(str(part) for part in loc)}: {message}"]
+    return [f"{name}: {line}" for line in message.removeprefix("Value error, ").splitlines()]
 
 
 def _check_mapping(flow: Flow, mapping: MappingFile) -> list[str]:

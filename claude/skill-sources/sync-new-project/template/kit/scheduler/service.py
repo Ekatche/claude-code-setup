@@ -61,15 +61,29 @@ class Dispatcher:
     """What a tick does: check the precondition, run the flow, then the chained ones."""
 
     def __init__(
-        self, flows: FlowsFile, state: StateStore, run_one: Callable[[str], RunSummary]
+        self,
+        flows: FlowsFile,
+        state: StateStore,
+        run_one: Callable[[str], RunSummary],
+        *,
+        applied_only: bool,
     ) -> None:
-        """Prepare one lock per flow, so that a flow never overlaps itself."""
+        """Prepare one lock per flow, so that a flow never overlaps itself.
+
+        With `applied_only`, a flow waits for applied runs of its upstream flows.
+        """
         self._flows = flows
         self._by_id = {flow.id: flow for flow in flows.flows}
         self._state = state
         self._run_one = run_one
         self._locks = {flow_id: threading.Lock() for flow_id in self._by_id}
+        self._applied_only = applied_only
         self._stopping = threading.Event()
+
+    @property
+    def stopping(self) -> bool:
+        """Whether `stop` was called."""
+        return self._stopping.is_set()
 
     def stop(self) -> None:
         """Start no further run; those in progress go on."""
@@ -91,7 +105,8 @@ class Dispatcher:
     def _run_if_ready(self, flow_id: str) -> RunSummary | None:
         if self._stopping.is_set():
             return None
-        if not ready_to_run(self._by_id[flow_id], self._state, now=datetime.now(UTC)):
+        flow, now = self._by_id[flow_id], datetime.now(UTC)
+        if not ready_to_run(flow, self._state, now=now, applied_only=self._applied_only):
             _LOGGER.info("tick_skipped", extra={"fields": {"flow_id": flow_id}})
             return None
         return self._run_one(flow_id)
@@ -108,11 +123,13 @@ def run_scheduler(
 
     Args:
         flows: Flows of the project, already validated.
-        settings: Settings of the deployment, named in the start event.
+        settings: Settings of the deployment; in `apply` mode, only applied runs release a
+            chained or waiting flow.
         state: Store that holds the last run of each flow.
         run_one: Runs one flow and returns its summary.
     """
-    dispatcher = Dispatcher(flows, state, run_one)
+    applied_only = settings.sync_write_mode == "apply"
+    dispatcher = Dispatcher(flows, state, run_one, applied_only=applied_only)
     scheduler = BlockingScheduler()
     jobs = build_jobs(flows)
     for job in jobs:
@@ -140,11 +157,13 @@ def _serve(scheduler: BlockingScheduler, dispatcher: Dispatcher) -> None:
     stopper = threading.Thread(target=scheduler.shutdown, name="scheduler-shutdown")
 
     def stop(signum: int, frame: FrameType | None) -> None:
+        # Not `scheduler.running`: it turns False before the running flows have ended.
+        if dispatcher.stopping:
+            return
         dispatcher.stop()
-        if not scheduler.running:
+        if not scheduler.running:  # not started yet: nothing to wait for
             raise SystemExit(0)
-        if stopper.ident is None:
-            stopper.start()
+        stopper.start()
 
     signals = (signal.SIGTERM, signal.SIGINT)
     previous = {number: signal.signal(number, stop) for number in signals}

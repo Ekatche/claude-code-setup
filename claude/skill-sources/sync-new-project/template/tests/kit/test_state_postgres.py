@@ -59,7 +59,7 @@ def test_ensure_schema_applies_each_migration_once(schema_dsn: str) -> None:
 
     with psycopg.connect(schema_dsn) as connection:
         rows = connection.execute("SELECT name FROM sync_schema_migration").fetchall()
-    assert rows == [("0001_init.sql",), ("0002_write_back.sql",)]
+    assert rows == [("0001_init.sql",), ("0002_write_back.sql",), ("0003_superseded.sql",)]
 
 
 def test_database_failure_is_a_transport_error(schema_dsn: str) -> None:

@@ -1,11 +1,17 @@
 """State store kept in the memory of one process, for tests and local runs."""
 
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from kit.state.port import DeadLetter, DeadLetterStatus, RunSummary, require_utc
+from kit.state.port import (
+    UNKNOWN_ID,
+    DeadLetter,
+    DeadLetterStatus,
+    RunSummary,
+    require_utc,
+)
 
 
 class InMemoryStateStore:
@@ -23,6 +29,7 @@ class InMemoryStateStore:
         self._hashes: dict[tuple[str, str], str] = {}
         self._dead_letters: dict[int, DeadLetter] = {}
         self._runs: dict[str, RunSummary] = {}
+        self._applied_runs: dict[str, RunSummary] = {}
         self._files: dict[tuple[str, str], str] = {}
         self._write_backs: dict[tuple[str, str], str] = {}
 
@@ -71,6 +78,11 @@ class InMemoryStateStore:
         """See `StateStore.add_dead_letter`."""
         for letter in self.list_dead_letters(flow_id):
             if letter.source_ref == source_ref:
+                self._dead_letters[letter.id] = replace(
+                    letter,
+                    key=letter.key if key is None else key,
+                    reason=letter.reason if letter.reason == UNKNOWN_ID else reason,
+                )
                 return letter.id
         identifier = len(self._dead_letters) + 1
         self._dead_letters[identifier] = DeadLetter(
@@ -94,13 +106,25 @@ class InMemoryStateStore:
         """See `StateStore.mark_expired`."""
         self._close(dead_letter_id, "expired")
 
+    def supersede_dead_letters(
+        self, flow_id: str, written: Mapping[str, str], *, keep: Collection[str] = ()
+    ) -> None:
+        """See `StateStore.supersede_dead_letters`."""
+        for letter in self.list_dead_letters(flow_id):
+            if letter.key is None or letter.key not in written or letter.reason == UNKNOWN_ID:
+                continue
+            if letter.source_ref != written[letter.key] and letter.source_ref not in keep:
+                self._close(letter.id, "superseded")
+
     def record_run(self, summary: RunSummary) -> None:
         """See `StateStore.record_run`."""
         self._runs[summary.flow_id] = summary
+        if not summary.dry_run:
+            self._applied_runs[summary.flow_id] = summary
 
-    def last_run(self, flow_id: str) -> RunSummary | None:
+    def last_run(self, flow_id: str, *, applied_only: bool = False) -> RunSummary | None:
         """See `StateStore.last_run`."""
-        return self._runs.get(flow_id)
+        return (self._applied_runs if applied_only else self._runs).get(flow_id)
 
     def seen_file(self, flow_id: str, digest: str) -> bool:
         """See `StateStore.seen_file`."""

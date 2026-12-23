@@ -1,6 +1,7 @@
 """Declarative models of the contracts. No I/O."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from graphlib import CycleError, TopologicalSorter
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -96,11 +97,36 @@ class Flow(_Contract):
         return self
 
 
+def _after_problems(flows: Sequence[Flow]) -> list[str]:
+    """Check that `after` names other known flows, without a cycle."""
+    graph: dict[str, set[str]] = {flow.id: set() for flow in flows}
+    problems: list[str] = []
+    for flow in flows:
+        for upstream in flow.after:
+            if upstream == flow.id:
+                problems.append(f"flow '{flow.id}': after: names itself")
+            elif upstream in graph:
+                graph[flow.id].add(upstream)
+            else:
+                problems.append(f"flow '{flow.id}': after: unknown flow '{upstream}'")
+    try:
+        TopologicalSorter(graph).prepare()
+    except CycleError as error:
+        problems.append(f"cycle in after: {' -> '.join(error.args[1])}")
+    return problems
+
+
 class FlowsFile(_Contract):
     """Content of flows.yaml."""
 
     version: Literal[1]
     flows: tuple[Flow, ...]
+
+    @model_validator(mode="after")
+    def _after_is_a_graph(self) -> Self:
+        if problems := _after_problems(self.flows):
+            raise ValueError("\n".join(problems))
+        return self
 
 
 class ObjectRef(_Contract):
