@@ -75,6 +75,45 @@ def check_stale_token_keeps_the_later_lease(store: StateStore, wait: Wait) -> No
     assert store.acquire_lock("contacts", 60) is None
 
 
+def check_stale_token_does_not_renew(store: StateStore) -> None:
+    assert store.renew_lock("contacts", "not-the-token", 60) is False
+    token = store.acquire_lock("contacts", 60)
+    assert token is not None
+
+    assert store.renew_lock("contacts", "not-the-token", 60) is False
+    assert store.renew_lock("companies", token, 60) is False
+    assert store.renew_lock("contacts", token, 60) is True
+
+
+def check_renewed_lease_outlives_its_first_ttl(store: StateStore, wait: Wait) -> None:
+    token = store.acquire_lock("contacts", TTL_SECONDS)
+    assert token is not None
+    assert store.renew_lock("contacts", token, 60) is True
+
+    wait(PAST_TTL_SECONDS)
+
+    assert store.acquire_lock("contacts", 60) is None
+
+
+def check_stale_token_does_not_extend_the_lease(store: StateStore, wait: Wait) -> None:
+    assert store.acquire_lock("contacts", TTL_SECONDS) is not None
+    assert store.renew_lock("contacts", "not-the-token", 60) is False
+
+    wait(PAST_TTL_SECONDS)
+
+    assert store.acquire_lock("contacts", 60) is not None
+
+
+def check_expired_lease_is_not_renewed(store: StateStore, wait: Wait) -> None:
+    token = store.acquire_lock("contacts", TTL_SECONDS)
+    assert token is not None
+    wait(PAST_TTL_SECONDS)
+
+    assert store.renew_lock("contacts", token, 60) is False
+    assert store.acquire_lock("contacts", 60) is not None
+    assert store.renew_lock("contacts", token, 60) is False
+
+
 def check_hashes_round_trip_per_scope_and_key(store: StateStore) -> None:
     assert store.last_hash("contact:erp", "A1") is None
 
@@ -173,13 +212,17 @@ def check_last_run_is_the_latest_recorded(store: StateStore) -> None:
 
 
 def check_file_is_seen_once_remembered(store: StateStore) -> None:
-    assert store.seen_file("digest-1") is False
+    assert store.seen_file("contacts", "digest-1") is False
 
-    store.remember_file("digest-1", "contacts.csv")
-    store.remember_file("digest-1", "contacts-copy.csv")
+    store.remember_file("contacts", "digest-1", "contacts.csv")
+    store.remember_file("contacts", "digest-1", "contacts-copy.csv")
 
-    assert store.seen_file("digest-1") is True
-    assert store.seen_file("digest-2") is False
+    assert store.seen_file("contacts", "digest-1") is True
+    assert store.seen_file("contacts", "digest-2") is False
+    assert store.seen_file("companies", "digest-1") is False
+
+    store.remember_file("companies", "digest-1", "companies.csv")
+    assert store.seen_file("companies", "digest-1") is True
 
 
 CHECKS: tuple[Callable[[StateStore], None], ...] = (
@@ -187,6 +230,7 @@ CHECKS: tuple[Callable[[StateStore], None], ...] = (
     check_cursor_is_returned_in_utc,
     check_naive_cursor_is_refused,
     check_lock_is_exclusive_until_released,
+    check_stale_token_does_not_renew,
     check_hashes_round_trip_per_scope_and_key,
     check_dead_letter_is_listed_until_closed,
     check_pending_dead_letter_is_not_duplicated,
@@ -198,4 +242,7 @@ CHECKS: tuple[Callable[[StateStore], None], ...] = (
 TIMED_CHECKS: tuple[Callable[[StateStore, Wait], None], ...] = (
     check_expired_lock_is_taken_over,
     check_stale_token_keeps_the_later_lease,
+    check_renewed_lease_outlives_its_first_ttl,
+    check_stale_token_does_not_extend_the_lease,
+    check_expired_lease_is_not_renewed,
 )

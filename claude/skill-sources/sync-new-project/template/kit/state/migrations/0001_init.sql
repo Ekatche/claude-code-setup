@@ -49,7 +49,9 @@ CREATE TABLE sync_run (
 CREATE INDEX sync_run_by_flow ON sync_run (flow_id, id);
 
 CREATE TABLE sync_file (
-    digest text PRIMARY KEY,
+    flow_id text NOT NULL,
+    digest text NOT NULL,
     name text NOT NULL,
-    remembered_at timestamptz NOT NULL DEFAULT now()
+    remembered_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (flow_id, digest)
 );

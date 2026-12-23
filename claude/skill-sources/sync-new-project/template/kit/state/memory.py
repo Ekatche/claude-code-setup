@@ -23,7 +23,7 @@ class InMemoryStateStore:
         self._hashes: dict[tuple[str, str], str] = {}
         self._dead_letters: dict[int, DeadLetter] = {}
         self._runs: dict[str, RunSummary] = {}
-        self._files: dict[str, str] = {}
+        self._files: dict[tuple[str, str], str] = {}
 
     def get_cursor(self, flow_id: str) -> datetime | None:
         """See `StateStore.get_cursor`."""
@@ -48,6 +48,15 @@ class InMemoryStateStore:
         lease = self._locks.get(flow_id)
         if lease is not None and lease[0] == token:
             del self._locks[flow_id]
+
+    def renew_lock(self, flow_id: str, token: str, ttl_seconds: int) -> bool:
+        """See `StateStore.renew_lock`."""
+        now = self._now()
+        lease = self._locks.get(flow_id)
+        if lease is None or lease[0] != token or lease[1] < now:
+            return False
+        self._locks[flow_id] = (token, now + timedelta(seconds=ttl_seconds))
+        return True
 
     def last_hash(self, scope: str, key: str) -> str | None:
         """See `StateStore.last_hash`."""
@@ -92,13 +101,13 @@ class InMemoryStateStore:
         """See `StateStore.last_run`."""
         return self._runs.get(flow_id)
 
-    def seen_file(self, digest: str) -> bool:
+    def seen_file(self, flow_id: str, digest: str) -> bool:
         """See `StateStore.seen_file`."""
-        return digest in self._files
+        return (flow_id, digest) in self._files
 
-    def remember_file(self, digest: str, name: str) -> None:
+    def remember_file(self, flow_id: str, digest: str, name: str) -> None:
         """See `StateStore.remember_file`."""
-        self._files.setdefault(digest, name)
+        self._files.setdefault((flow_id, digest), name)
 
     def _close(self, dead_letter_id: int, status: DeadLetterStatus) -> None:
         letter = self._dead_letters.get(dead_letter_id)

@@ -123,6 +123,15 @@ class StateStore(Protocol):
         """Free the lease that holds this token; a stale token frees nothing."""
         ...
 
+    def renew_lock(self, flow_id: str, token: str, ttl_seconds: int) -> bool:
+        """Extend the lease that holds this token.
+
+        Returns:
+            `True` when the lease now lasts `ttl_seconds` more; `False`, with nothing
+            changed, when it expired or another run holds the lock.
+        """
+        ...
+
     def last_hash(self, scope: str, key: str) -> str | None:
         """Return the hash last saved for a key in a scope, `None` if there is none."""
         ...
@@ -168,10 +177,10 @@ class StateStore(Protocol):
         """Return the most recently recorded run of a flow, `None` if it never ran."""
         ...
 
-    def seen_file(self, digest: str) -> bool:
-        """Tell whether a file with this digest was already remembered."""
+    def seen_file(self, flow_id: str, digest: str) -> bool:
+        """Tell whether this flow already remembered a file with this digest."""
         ...
 
-    def remember_file(self, digest: str, name: str) -> None:
-        """Remember a processed file; the first name of a digest is kept."""
+    def remember_file(self, flow_id: str, digest: str, name: str) -> None:
+        """Remember a file this flow processed; the first name of a digest is kept."""
         ...

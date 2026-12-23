@@ -12,6 +12,16 @@ from psycopg.rows import TupleRow
 from kit.errors import TransportError
 from kit.state.port import DeadLetter, DeadLetterStatus, RunSummary, require_utc
 
+# Bounds so that a blocked or half-open database fails a run instead of hanging its worker.
+# libpq ignores the TCP settings a platform does not support.
+CONNECT_TIMEOUT_SECONDS = 10
+KEEPALIVES_IDLE_SECONDS = 30
+KEEPALIVES_INTERVAL_SECONDS = 10
+KEEPALIVES_COUNT = 3
+TCP_USER_TIMEOUT_MS = 30_000
+STATEMENT_TIMEOUT_MS = 30_000
+LOCK_TIMEOUT_MS = 10_000
+
 
 class PostgresStateStore:
     """`StateStore` over Postgres: one connection and one transaction per operation.
@@ -20,13 +30,15 @@ class PostgresStateStore:
     Every method raises `TransportError` when the database fails.
     """
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(self, dsn: str, *, lock_timeout_ms: int = LOCK_TIMEOUT_MS) -> None:
         """Keep the connection string. Nothing is opened yet.
 
         Args:
             dsn: libpq connection string; it may hold a password, so it is never logged.
+            lock_timeout_ms: Longest wait for a database lock.
         """
         self._dsn = dsn
+        self._lock_timeout_ms = lock_timeout_ms
 
     def ensure_schema(self) -> None:
         """Apply, in file-name order, the migrations not applied yet."""
@@ -81,6 +93,16 @@ class PostgresStateStore:
                 "DELETE FROM sync_lock WHERE flow_id = %s AND token = %s", (flow_id, token)
             )
 
+    def renew_lock(self, flow_id: str, token: str, ttl_seconds: int) -> bool:
+        """See `StateStore.renew_lock`."""
+        with self._transaction() as connection:
+            renewed = connection.execute(
+                "UPDATE sync_lock SET expires_at = now() + make_interval(secs => %s) "
+                "WHERE flow_id = %s AND token = %s AND expires_at >= now()",
+                (ttl_seconds, flow_id, token),
+            ).rowcount
+        return renewed == 1
+
     def last_hash(self, scope: str, key: str) -> str | None:
         """See `StateStore.last_hash`."""
         with self._transaction() as connection:
@@ -91,11 +113,12 @@ class PostgresStateStore:
 
     def save_hashes(self, scope: str, hashes: Mapping[str, str]) -> None:
         """See `StateStore.save_hashes`."""
+        # Flows that share a scope lock its rows in one order, so they cannot deadlock.
         with self._transaction() as connection:
             connection.cursor().executemany(
                 "INSERT INTO sync_hash (scope, key, hash) VALUES (%s, %s, %s) "
                 "ON CONFLICT (scope, key) DO UPDATE SET hash = EXCLUDED.hash",
-                [(scope, key, value) for key, value in hashes.items()],
+                [(scope, key, value) for key, value in sorted(hashes.items())],
             )
 
     def add_dead_letter(self, flow_id: str, key: str | None, reason: str, source_ref: str) -> int:
@@ -164,21 +187,21 @@ class PostgresStateStore:
             ).fetchone()
         return None if row is None else RunSummary(*row)
 
-    def seen_file(self, digest: str) -> bool:
+    def seen_file(self, flow_id: str, digest: str) -> bool:
         """See `StateStore.seen_file`."""
         with self._transaction() as connection:
             row = connection.execute(
-                "SELECT 1 FROM sync_file WHERE digest = %s", (digest,)
+                "SELECT 1 FROM sync_file WHERE flow_id = %s AND digest = %s", (flow_id, digest)
             ).fetchone()
         return row is not None
 
-    def remember_file(self, digest: str, name: str) -> None:
+    def remember_file(self, flow_id: str, digest: str, name: str) -> None:
         """See `StateStore.remember_file`."""
         with self._transaction() as connection:
             connection.execute(
-                "INSERT INTO sync_file (digest, name) VALUES (%s, %s) "
-                "ON CONFLICT (digest) DO NOTHING",
-                (digest, name),
+                "INSERT INTO sync_file (flow_id, digest, name) VALUES (%s, %s, %s) "
+                "ON CONFLICT (flow_id, digest) DO NOTHING",
+                (flow_id, digest, name),
             )
 
     def _apply_migration(self, name: str, script: bytes) -> None:
@@ -206,7 +229,21 @@ class PostgresStateStore:
     def _transaction(self) -> Iterator[psycopg.Connection[TupleRow]]:
         """Open a connection, commit on success, roll back on error, then close it."""
         try:
-            with psycopg.connect(self._dsn) as connection:
+            # No `options=` here: it would replace the options of the DSN.
+            with psycopg.connect(
+                self._dsn,
+                connect_timeout=CONNECT_TIMEOUT_SECONDS,
+                keepalives_idle=KEEPALIVES_IDLE_SECONDS,
+                keepalives_interval=KEEPALIVES_INTERVAL_SECONDS,
+                keepalives_count=KEEPALIVES_COUNT,
+                tcp_user_timeout=TCP_USER_TIMEOUT_MS,
+            ) as connection:
+                # Local to the transaction. `SET LOCAL` takes no parameter, `set_config` does.
+                connection.execute(
+                    "SELECT set_config('statement_timeout', %s, true), "
+                    "set_config('lock_timeout', %s, true)",
+                    (f"{STATEMENT_TIMEOUT_MS}ms", f"{self._lock_timeout_ms}ms"),
+                )
                 yield connection
         except psycopg.Error as error:
             # The driver message can quote the connection string or stored keys: keep neither.
