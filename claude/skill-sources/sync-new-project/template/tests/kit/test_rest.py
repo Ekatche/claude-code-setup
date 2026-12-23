@@ -172,3 +172,88 @@ def test_own_client_has_bounded_waits_and_is_closed(monkeypatch: pytest.MonkeyPa
         assert not built[0].follow_redirects
 
     assert built[0].is_closed
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/orders\\admin",
+        "/orders/..\\admin",
+        "/orders/a%2Fb",
+        "/orders/a%2fb",
+        "/orders/a%5Cb",
+        "/orders/a%5cb",
+        "/orders/..%2fadmin",
+        "/orders/..%2Fadmin",
+        "/orders/x%2F..%2Fadmin",
+        "/orders/..%5Cadmin",
+        "/orders/%2e%2e%5cadmin",
+        "/orders/%252e%252e/admin",
+        "/orders/%252E%252E/admin",
+        "/orders/x%252fadmin",
+        "/orders/x%252Fadmin",
+        "/orders/x%255cadmin",
+        "/orders/x%255Cadmin",
+    ],
+)
+def test_hidden_separator_or_dot_is_refused_before_any_request(path: str) -> None:
+    server = Recorder(httpx.Response(200))
+
+    with pytest.raises(TransportError) as caught:
+        rest_client(server).get_json(path, {})
+
+    assert server.requests == []
+    assert str(caught.value) == (
+        "GET refused: path must not have a backslash, an encoded separator or a double encoding"
+    )
+
+
+@pytest.mark.parametrize("path", ["/orders/a%20b", "/orders/100%25"])
+def test_other_percent_encoding_is_accepted(path: str) -> None:
+    server = Recorder(httpx.Response(200))
+
+    rest_client(server).get_json(path, {})
+
+    assert server.requests[0].url.raw_path == f"/api{path}".encode()
+
+
+def test_plain_http_is_refused_by_default() -> None:
+    with pytest.raises(TransportError, match="^insecure_base_url$"):
+        HttpJsonClient("http://erp.test", token=None)
+
+
+def test_plain_http_is_accepted_with_the_opt_in() -> None:
+    server = Recorder(httpx.Response(200))
+    client = HttpJsonClient(
+        "http://erp.test",
+        token="test-token",
+        client=httpx.Client(transport=httpx.MockTransport(server)),
+        allow_insecure_http=True,
+    )
+
+    client.get_json("/items", {})
+
+    assert str(server.requests[0].url) == "http://erp.test/items"
+
+
+@pytest.mark.parametrize("allow_insecure_http", [False, True])
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "ftp://erp.test",
+        "erp.test",
+        "https:///api",
+        "https://erp.test:url-secret",
+        "https://user:url-secret@erp.test",
+        "https://url-secret@erp.test",
+        "http://user:url-secret@erp.test",
+    ],
+)
+def test_invalid_base_url_is_refused_without_echoing_it(
+    base_url: str, allow_insecure_http: bool
+) -> None:
+    with pytest.raises(TransportError) as caught:
+        HttpJsonClient(base_url, token=None, allow_insecure_http=allow_insecure_http)
+
+    assert str(caught.value) == "invalid_base_url"
+    assert caught.value.__suppress_context__ or caught.value.__context__ is None
