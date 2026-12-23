@@ -1,5 +1,5 @@
 {
   "object": "companies",
-  "key": { "source": "code_client", "hubspot": "erp_id" },
+  "key": { "erp": "code_client", "hubspot": "erp_id" },
   "fields": { "raison_sociale": "name", "ville": "city", "ca_annuel": "annualrevenue" }
 }

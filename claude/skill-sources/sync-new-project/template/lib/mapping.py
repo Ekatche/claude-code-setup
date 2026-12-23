@@ -1,4 +1,4 @@
-"""Mapping files: which source column goes to which HubSpot property. No I/O besides loading."""
+"""Mapping files: which ERP column goes to which HubSpot property. No I/O besides loading."""
 
 import json
 from collections.abc import Callable, Collection
@@ -15,7 +15,7 @@ class Mapping:
     """One mapping file."""
 
     object: str
-    key_source: str
+    key_erp: str
     key_hubspot: str
     fields: dict[str, str]
 
@@ -33,8 +33,8 @@ def _fault(data: Any) -> str | None:
     if not isinstance(data, dict) or set(data) != {"object", "key", "fields"}:
         return 'it must hold exactly "object", "key" and "fields"'
     key, fields = data["key"], data["fields"]
-    if not isinstance(key, dict) or set(key) != {"source", "hubspot"}:
-        return '"key" must hold exactly "source" and "hubspot"'
+    if not isinstance(key, dict) or set(key) != {"erp", "hubspot"}:
+        return '"key" must hold exactly "erp" and "hubspot"'
     if not isinstance(fields, dict) or not fields:
         return '"fields" must list at least one column'
     names = [data["object"], *key.values(), *fields, *fields.values()]
@@ -62,12 +62,12 @@ def load_mapping(path: str, converted: Collection[str] = ()) -> Mapping:
     if fault:
         raise ConfigError(f"{path}: {fault}; fix the file")
     key = data["key"]
-    for column in sorted(set(converted) - {key["source"], *data["fields"]}):
+    for column in sorted(set(converted) - {key["erp"], *data["fields"]}):
         raise ConfigError(
             f'{path} does not list column "{column}", which the flow file converts: use the '
             "same column name in both"
         )
-    return Mapping(data["object"], key["source"], key["hubspot"], data["fields"])
+    return Mapping(data["object"], key["erp"], key["hubspot"], data["fields"])
 
 
 def to_hubspot(
@@ -75,18 +75,18 @@ def to_hubspot(
     mapping: Mapping,
     convert: ReadOnly[str, Callable[[str], str]] | None = None,
 ) -> dict[str, str]:
-    """Turn a source row into HubSpot properties, key included. Empty values are left out.
+    """Turn an ERP row into HubSpot properties, key included. Empty values are left out.
 
-    `convert` gives, for a source column, the function that rewrites its value. Raises
+    `convert` gives, for an ERP column, the function that rewrites its value. Raises
     `ValueError` when a column is missing, the key is empty or a value cannot be converted;
     the message never holds a value.
     """
-    for column in (mapping.key_source, *mapping.fields):
+    for column in (mapping.key_erp, *mapping.fields):
         if column not in row:
             raise ValueError(f'column "{column}" is missing')
-    key = row[mapping.key_source].strip()
+    key = row[mapping.key_erp].strip()
     if not key:
-        raise ValueError(f'the key column "{mapping.key_source}" is empty')
+        raise ValueError(f'the key column "{mapping.key_erp}" is empty')
     properties = {mapping.key_hubspot: key}
     for column, name in mapping.fields.items():
         value = row[column].strip()
@@ -100,7 +100,7 @@ def to_hubspot(
     return properties
 
 
-def to_source(properties: ReadOnly[str, str | None], mapping: Mapping) -> dict[str, str]:
-    """Turn HubSpot properties into a source row; a missing property gives an empty text."""
-    columns = {mapping.key_source: mapping.key_hubspot, **mapping.fields}
+def to_erp(properties: ReadOnly[str, str | None], mapping: Mapping) -> dict[str, str]:
+    """Turn HubSpot properties into an ERP row; a missing property gives an empty text."""
+    columns = {mapping.key_erp: mapping.key_hubspot, **mapping.fields}
     return {column: properties.get(name) or "" for column, name in columns.items()}

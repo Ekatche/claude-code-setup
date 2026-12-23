@@ -61,12 +61,12 @@ docker/                one container, one volume
 ```json
 {
   "object": "companies",
-  "key": { "source": "code_client", "hubspot": "erp_id" },
+  "key": { "erp": "code_client", "hubspot": "erp_id" },
   "fields": { "raison_sociale": "name", "ville": "city", "ca_annuel": "annualrevenue" }
 }
 ```
 
-Source name on the left, HubSpot property on the right. Conversions (dates, numbers) are plain
+ERP column on the left, HubSpot property on the right. Conversions (dates, numbers) are plain
 functions named in the flow file, where the reader sees them.
 
 ### Rules
@@ -104,7 +104,7 @@ functions named in the flow file, where the reader sees them.
     the file was moved to failed/`
   - `HubSpot answered 503 five times; nothing was moved, the next run takes the file again`
   - `HubSpot refused the token (401): check HUBSPOT_TOKEN and the scopes of the private app`
-  - `no cursor yet for deals: run once with --since 2026-01-01T00:00:00Z`
+  - `no cursor yet for from_hubspot.deals: run once with --since 2026-01-01T00:00:00Z`
 - A rejects line carries the line number and a reason in the same plain words:
   `3,the key column "code_client" is empty`,
   `7,HubSpot refused the row: VALIDATION_ERROR (INVALID_INTEGER) on property "annualrevenue"`

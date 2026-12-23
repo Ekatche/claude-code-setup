@@ -98,7 +98,7 @@ def run(client: httpx.Client | None = None) -> RunResult:
     logger.info("%s: reading %s", FLOW, path)
     try:
         data = files.read(path)
-        rows = list(read_rows(data, {mapping.key_source, *mapping.fields}))
+        rows = list(read_rows(data, {mapping.key_erp, *mapping.fields}))
     except UnreadableFile as error:
         raise _set_aside(path, error) from None
     records, rejects = _map(rows, mapping)

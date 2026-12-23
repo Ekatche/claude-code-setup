@@ -21,10 +21,11 @@ from lib.config import (
     setup_logging,
 )
 from lib.csvfile import write_rejects, write_rows
-from lib.mapping import Mapping, load_mapping, to_source
+from lib.mapping import Mapping, load_mapping, to_erp
 from lib.state import read_cursor, write_cursor
 
 FLOW = "from_hubspot.deals"
+PREFIX = "deals"
 MAPPING = "mappings/from_hubspot/deals.json"
 # HubSpot search lags behind the writes: each run goes back a little, a deal may be sent twice.
 OVERLAP = timedelta(minutes=5)
@@ -45,21 +46,41 @@ def day(value: str) -> str:
 CONVERT = {"date_cloture": day}
 
 
+def _convert(row: dict[str, str]) -> str | None:
+    """Convert a row in place; return a plain error without the value when one fails."""
+    for column, convert in CONVERT.items():
+        try:
+            row[column] = convert(row[column])
+        except ValueError:
+            return f'column "{column}" holds a value that cannot be converted'
+    return None
+
+
 def _rows(
     records: list[dict[str, str | None]], mapping: Mapping
 ) -> tuple[list[dict[str, str]], list[tuple[str, str]]]:
-    """Turn the deals into file rows; a deal without its key is refused."""
+    """Turn the deals into file rows; a bad or keyless deal is refused."""
     rows, rejects = [], []
     for properties in records:
-        row = to_source(properties, mapping)
-        for column, convert in CONVERT.items():
-            row[column] = convert(row[column])
-        if row[mapping.key_source]:
-            rows.append(row)
+        row = to_erp(properties, mapping)
+        ref = properties["hs_object_id"] or "?"
+        if not row[mapping.key_erp]:
+            rejects.append((ref, f'the key property "{mapping.key_hubspot}" is empty'))
+        elif error := _convert(row):
+            rejects.append((ref, error))
         else:
-            reason = f'the key property "{mapping.key_hubspot}" is empty'
-            rejects.append((properties["hs_object_id"] or "?", reason))
+            rows.append(row)
     return rows, rejects
+
+
+def _report_rejects(rejects: list[tuple[str, str]]) -> None:
+    """Log the first refused records, and keep them all in a file when the run may write."""
+    for ref, reason in rejects[:10]:
+        logger.warning("%s: record %s refused: %s", FLOW, ref, reason)
+    if apply_mode():
+        path = write_rejects(env("REJECTS_DIR", "var/rejects"), FLOW, rejects)
+        if path:
+            logger.warning("%s: %d deals refused, listed in %s", FLOW, len(rejects), path)
 
 
 def run(since: datetime | None = None, client: httpx.Client | None = None) -> RunResult:
@@ -68,7 +89,7 @@ def run(since: datetime | None = None, client: httpx.Client | None = None) -> Ru
     mapping = load_mapping(MAPPING, converted=CONVERT)
     since = since or read_cursor(FLOW)
     if since is None:
-        raise ConfigError("no cursor yet for deals: run once with --since 2026-01-01T00:00:00Z")
+        raise ConfigError(f"no cursor yet for {FLOW}: run once with --since 2026-01-01T00:00:00Z")
     now = datetime.now(UTC)
     wanted = list(dict.fromkeys(["hs_object_id", mapping.key_hubspot, *mapping.fields.values()]))
     try:
@@ -76,15 +97,13 @@ def run(since: datetime | None = None, client: httpx.Client | None = None) -> Ru
             hubspot.check_portal(api)
             records = list(hubspot.modified_since(api, mapping.object, wanted, since))
         rows, rejects = _rows(records, mapping)
+        if apply_mode() and rows:
+            columns = [mapping.key_erp, *mapping.fields]
+            path = f"outgoing/{PREFIX}-{now:%Y%m%d-%H%M%S}.csv"
+            files.write(path, write_rows(columns, rows))
+            logger.info("%s: wrote %s", FLOW, path)
+        _report_rejects(rejects)
         if apply_mode():
-            if rows:
-                columns = [mapping.key_source, *mapping.fields]
-                path = f"outgoing/deals-{now:%Y%m%d-%H%M%S}.csv"
-                files.write(path, write_rows(columns, rows))
-                logger.info("%s: wrote %s", FLOW, path)
-            refused = write_rejects(env("REJECTS_DIR", "var/rejects"), FLOW, rejects)
-            if refused:
-                logger.warning("%s: %d deals refused, listed in %s", FLOW, len(rejects), refused)
             write_cursor(FLOW, now - OVERLAP)
     except Outage as error:
         raise Outage(

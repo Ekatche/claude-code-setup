@@ -14,6 +14,7 @@ from lib.hubspot_send import Sleep, describe, json_body, refusal, send
 _VERSION = "2026-09"
 _BATCH_SIZE = 100
 _PAGE_SIZE = 200
+_SEARCH_PAUSE = 0.25  # 4 req/s, under HubSpot's 5 req/s Search limit.
 # Refusals of a whole batch that one of its rows can cause.
 _SPLITTABLE = (400, 409)
 
@@ -165,3 +166,4 @@ def modified_since(
         if highest <= last_id:
             raise Outage(f"HubSpot search on {object_name} does not advance: try again later")
         last_id = highest
+        sleep(_SEARCH_PAUSE)

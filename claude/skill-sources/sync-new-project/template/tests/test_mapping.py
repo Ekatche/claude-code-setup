@@ -4,11 +4,11 @@ from pathlib import Path
 import pytest
 
 from lib.config import ConfigError
-from lib.mapping import load_mapping, to_hubspot
+from lib.mapping import load_mapping, to_erp, to_hubspot
 
 GOOD = {
     "object": "companies",
-    "key": {"source": "code_client", "hubspot": "erp_id"},
+    "key": {"erp": "code_client", "hubspot": "erp_id"},
     "fields": {"raison_sociale": "name", "ville": "city", "ca_annuel": "annualrevenue"},
 }
 ROW = {"code_client": "C001", "raison_sociale": "Acme", "ville": "Lyon", "ca_annuel": "1 200"}
@@ -22,6 +22,11 @@ def test_a_row_gives_the_mapped_properties() -> None:
         "name": "Acme",
         "city": "Lyon",
         "annualrevenue": "1200",
+    }
+    assert to_erp({**properties, "city": None}, mapping) == {
+        **ROW,
+        "ville": "",
+        "ca_annuel": "1200",
     }
 
 

@@ -6,7 +6,7 @@ COPY --from=uv /uv /bin/uv
 ENV UV_PYTHON_DOWNLOADS=0 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 # The exchange folders exist in the image, so that the volume starts owned by the app user.
 RUN useradd --system --uid 10001 --home-dir /app app \
-    && install -d -o app /app/var /app/var/incoming /app/var/processed /app/var/failed
+    && install -d -o app /app/var /app/var/incoming /app/var/outgoing /app/var/processed /app/var/failed /app/var/state /app/var/rejects
 WORKDIR /app
 # Dependencies first, so that a code change does not install them again.
 COPY pyproject.toml uv.lock ./

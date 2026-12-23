@@ -173,8 +173,18 @@ def test_deals_keeps_the_cursor_when_the_write_fails(
 
 
 def test_deals_without_a_cursor_asks_for_since() -> None:
-    with pytest.raises(ConfigError, match="run once with --since"):
+    with pytest.raises(ConfigError, match="from_hubspot.deals.*run once with --since"):
         deals.run(client=_api(_one_deal, []))
+
+
+def test_deals_dry_run_rejects_bad_date(caplog: pytest.LogCaptureFixture) -> None:
+    bad = {"hs_object_id": "7", "dealname": "Roof", "closedate": "not-a-date"}
+    body = {"total": 1, "results": [{"id": "7", "properties": bad}]}
+    client = _api(lambda request: httpx.Response(200, json=body), [])
+    with caplog.at_level("WARNING"):
+        assert deals.run(since=SINCE, client=client) == RunResult(read=1, sent=0, rejected=1)
+    assert 'record 7 refused: column "date_cloture"' in caplog.text
+    assert "not-a-date" not in caplog.text
 
 
 def test_an_expected_error_prints_one_line_and_no_traceback(

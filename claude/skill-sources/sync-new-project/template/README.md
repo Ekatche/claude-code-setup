@@ -7,7 +7,7 @@ mapping is one JSON file, each in the folder of its direction: `to_hubspot/` or 
 |---|---|
 | `flows/to_hubspot/companies.py` | ERP file in `incoming/` to HubSpot companies |
 | `flows/from_hubspot/deals.py` | HubSpot deals to an ERP file in `outgoing/` |
-| `mappings/<direction>/*.json` | Source column on the left, HubSpot property on the right |
+| `mappings/<direction>/*.json` | ERP column on the left, HubSpot property on the right |
 | `scheduler.py` | One line per flow with its cron expression |
 | `lib/` | HubSpot, files (local or SFTP), CSV, mapping, settings, cursor |
 
@@ -20,7 +20,9 @@ functions of the flow file.
 
 ## Add a flow
 
-1. Copy the closest file of its direction in `flows/`; rename `FLOW`, `MAPPING` and the converters.
+1. Copy the closest file of its direction in `flows/`; rename `FLOW`, `MAPPING`, the converters
+   (and `PREFIX` for a `from_hubspot` flow). Name the file after the business flow (often the
+   HubSpot object, or e.g. `clients.py` / `fournisseurs.py` when two flows write to `companies`).
 2. Write its mapping in the same direction folder of `mappings/`.
 3. Add its `add_job` line in `scheduler.py`. Write days of the week as names (`mon-fri`): the
    scheduler counts day 0 as Monday, not Sunday.
@@ -43,8 +45,8 @@ Source files are CSV in UTF-8, separated by `;` or `,`, at most 50 MB, with a he
 
 Nothing is written unless `SYNC_WRITE_MODE=apply`. In a dry run the companies flow sends nothing,
 moves nothing and writes no file: it logs the counts and the first ten refused rows. It does not
-need a HubSpot token. The deals flow reads HubSpot (token needed), writes no file and keeps its
-cursor.
+need a HubSpot token. The deals flow reads HubSpot (token needed), writes no file, keeps its
+cursor, and logs the first ten refused records.
 
 ## A refused row
 
@@ -74,7 +76,7 @@ A command ends with one line, `ERROR <flow>: <message>`, and exit code 1. A trac
 | `cannot be written in ...` | Disk full or folder rights | Check `REJECTS_DIR`, `STATE_DIR` and the disk | `var/` |
 | `the file is not UTF-8` / `not valid CSV` | The export is broken | Export it again | `var/failed/` |
 | `no cursor yet` | First run of a HubSpot to file flow | Run once with `--since` | `var/state/` |
-| `line N refused: ...` | One row was not written | Correct it at the source | `var/rejects/` |
+| `line N refused: ...` / `record ID refused: ...` | One row or record was not written | Correct it at the source | `var/rejects/` |
 
 A file moved to `failed/` ends the command with exit code 1. The scheduler logs the same `ERROR`
 line and goes on with the next run. With SFTP, `failed/` and `processed/` are on the SFTP server.

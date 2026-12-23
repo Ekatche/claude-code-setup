@@ -1,5 +1,6 @@
 """One HubSpot request: retries, and refusals described without their free text."""
 
+import math
 import re
 from collections.abc import Callable
 from typing import Any
@@ -10,6 +11,7 @@ from lib.config import Outage
 
 _ATTEMPTS = 5
 _MAX_WAIT_SECONDS = 60.0
+_RETRYABLE = (423, 429, 477)
 
 Sleep = Callable[[float], None]
 
@@ -61,9 +63,15 @@ def refusal(error: dict[str, Any], fallback: str = "unknown category") -> str:
 
 
 def _wait(response: httpx.Response | None, attempt: int) -> float:
-    """Follow `Retry-After` when HubSpot gives seconds, else double the wait each time."""
-    header = response.headers.get("Retry-After", "") if response is not None else ""
-    seconds = float(header) if header.isdigit() else float(2 ** (attempt - 1))
+    """Follow numeric `Retry-After`, else double the wait; 423 waits at least 2 seconds."""
+    header = response.headers.get("Retry-After", "").strip() if response is not None else ""
+    try:
+        parsed = float(header)
+        seconds = parsed if math.isfinite(parsed) and parsed >= 0 else float(2 ** (attempt - 1))
+    except ValueError:
+        seconds = float(2 ** (attempt - 1))
+    if response is not None and response.status_code == 423:
+        seconds = max(seconds, 2.0)
     return min(seconds, _MAX_WAIT_SECONDS)
 
 
@@ -84,7 +92,7 @@ def send(api: httpx.Client, method: str, path: str, body: object, sleep: Sleep) 
                     f"HubSpot refused the token ({describe(response)}): check HUBSPOT_TOKEN and "
                     "the scopes of the private app"
                 )
-            if response.status_code != 429 and response.status_code < 500:
+            if response.status_code not in _RETRYABLE and response.status_code < 500:
                 return response
             failure = f"answered {describe(response)}"
         if attempt < _ATTEMPTS:

@@ -52,13 +52,17 @@ def test_a_partly_refused_batch_gives_rejects_with_reasons() -> None:
 
 def test_a_429_is_retried_after_retry_after() -> None:
     waits: list[float] = []
-    limited = [httpx.Response(429, headers={"Retry-After": "7"})]
+    limited = [
+        httpx.Response(429, headers={"Retry-After": "1.5"}),
+        httpx.Response(477),
+        httpx.Response(423),
+    ]
 
     def handler(request: httpx.Request) -> httpx.Response:
         return limited.pop() if limited else _written(request)
 
     assert upsert(_api(handler), "companies", "erp_id", _records(1), sleep=waits.append) == []
-    assert waits == [7.0]
+    assert waits == [2.0, 2.0, 1.5]
 
 
 def test_a_batch_refused_as_a_whole_is_resent_row_by_row() -> None:
