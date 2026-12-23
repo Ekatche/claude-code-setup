@@ -42,6 +42,15 @@ class Window(_Contract):
     overlap_seconds: int = Field(default=300, ge=0)
     max_seconds: int = Field(default=604800, gt=0)
 
+    @model_validator(mode="after")
+    def _window_advances(self) -> Self:
+        if self.overlap_seconds >= self.max_seconds:
+            raise ValueError(
+                f"overlap_seconds ({self.overlap_seconds}) must be lower than "
+                f"max_seconds ({self.max_seconds})"
+            )
+        return self
+
 
 class AbortPolicy(_Contract):
     """Thresholds of a systemic failure, which abort a run."""

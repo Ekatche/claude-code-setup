@@ -5,8 +5,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from kit.contracts.loader import load_flows, load_mapping, validate_project
+from kit.contracts.models import Window
 from kit.contracts.schema import export_schemas
 from kit.errors import ContractError
 from tests.helpers import edit_yaml
@@ -336,3 +338,13 @@ def test_conflicting_duplicate_pair_is_reported(project_copy: Path) -> None:
     problems = validate_project(project_copy)
     assert any("hubspot field 'name'" in p for p in problems)
     assert any("erp field 'company_name'" in p for p in problems)
+
+
+@pytest.mark.parametrize("overlap", [3600, 3601])
+def test_a_window_whose_overlap_reaches_its_maximum_is_refused(overlap: int) -> None:
+    with pytest.raises(ValidationError, match=r"overlap_seconds .* max_seconds"):
+        Window(overlap_seconds=overlap, max_seconds=3600)
+
+
+def test_a_window_overlap_just_under_its_maximum_is_accepted() -> None:
+    assert Window(overlap_seconds=3599, max_seconds=3600).overlap_seconds == 3599
