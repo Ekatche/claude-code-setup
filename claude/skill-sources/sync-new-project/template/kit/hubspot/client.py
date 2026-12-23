@@ -17,9 +17,11 @@ from kit.hubspot.wire import (
     Account,
     Batch,
     Page,
+    Record,
     attribute,
     category_of,
     check,
+    normalize_key,
     outcomes,
     parse,
     read_body,
@@ -104,7 +106,7 @@ class HubSpotClient:
         """See `HubSpotPort.batch_upsert`. A refused record gets its own error outcome."""
         path = f"{_objects(object_type)}/batch/upsert"
         # Splitting a refused batch would write both records of a repeated key.
-        if len({item.key for item in inputs}) != len(inputs):
+        if len({normalize_key(id_property, item.key) for item in inputs}) != len(inputs):
             raise HubSpotError(400, "duplicate_in_batch")
         return [
             outcome
@@ -125,9 +127,7 @@ class HubSpotClient:
         found: dict[str, dict[str, str | None]] = {}
         for start in range(0, len(unique), _BATCH_SIZE):
             chunk = unique[start : start + _BATCH_SIZE]
-            body = read_body(id_property, chunk, properties)
-            response = self._send("POST", path, body, idempotent=True)
-            for key, record in attribute(chunk, id_property, response):
+            for key, record in self._read(path, id_property, chunk, properties):
                 if id_property is None and key != record.id:
                     fields = {"requested_id": key, "hubspot_id": record.id}
                     _logger.warning("hubspot_record_merged", extra={"fields": fields})
@@ -177,6 +177,20 @@ class HubSpotClient:
             if last_id is not None and highest <= last_id:
                 raise HubSpotError(response.status_code, "search_not_advancing")
             last_id = highest
+
+    def _read(
+        self, path: str, id_property: str | None, keys: Sequence[str], properties: Sequence[str]
+    ) -> Iterator[tuple[str, Record]]:
+        """Read one batch. When a record matches no key, ask for each unanswered key alone."""
+        body = read_body(id_property, keys, properties)
+        response = self._send("POST", path, body, idempotent=True)
+        pairs, stray = attribute(keys, id_property, response)
+        yield from pairs
+        if stray:
+            answered = {key for key, _ in pairs}
+            for key in keys:
+                if key not in answered:
+                    yield from self._read(path, id_property, [key], properties)
 
     def _upsert(
         self, path: str, id_property: str, inputs: Sequence[UpsertInput]

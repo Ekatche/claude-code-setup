@@ -184,3 +184,13 @@ def test_token_is_sent_as_bearer_and_never_logged(capsys: pytest.CaptureFixture[
     assert "http_retry" in logged and "hubspot_row_rejected" in logged
     assert TOKEN not in logged and "secret-value" not in logged + str(out)
     assert "name A" not in logged
+
+
+def test_emails_differing_only_by_case_are_duplicates() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request expected")
+
+    inputs = [UpsertInput("Ann@a.test", {}), UpsertInput("ann@a.test", {})]
+    with pytest.raises(HubSpotError) as error:
+        make(handler).batch_upsert("contacts", "email", inputs)
+    assert error.value.category == "duplicate_in_batch"

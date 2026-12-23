@@ -1,7 +1,7 @@
 """Wire formats of the HubSpot API: bodies, answers and result matching. No I/O."""
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 
 import httpx
@@ -146,7 +146,7 @@ def parse[Model: BaseModel](model: type[Model], response: httpx.Response) -> Mod
         raise HubSpotError(response.status_code, "invalid_response") from None
 
 
-def _normalized(id_property: str | None, value: str) -> str:
+def normalize_key(id_property: str | None, value: str) -> str:
     """HubSpot lowercases email addresses; every other key is compared as it is."""
     return value.casefold() if id_property == "email" else value
 
@@ -154,7 +154,7 @@ def _normalized(id_property: str | None, value: str) -> str:
 def outcomes(inputs: Sequence[UpsertInput], id_property: str, batch: Batch) -> list[UpsertOutcome]:
     """Match results and errors to inputs by key or trace id: their order is not guaranteed."""
     by_key = {
-        _normalized(id_property, value): record
+        normalize_key(id_property, value): record
         for record in batch.results
         if (value := record.properties.get(id_property)) is not None
     }
@@ -166,7 +166,7 @@ def outcomes(inputs: Sequence[UpsertInput], id_property: str, batch: Batch) -> l
             errors[str(trace)] = code_of(error.category, 207)
     matched = []
     for position, item in enumerate(inputs):
-        record = by_key.get(_normalized(id_property, item.key)) or by_trace.get(str(position))
+        record = by_key.get(normalize_key(id_property, item.key)) or by_trace.get(str(position))
         if record is not None:
             matched.append(UpsertOutcome(item.key, record.id, record.new, None))
             continue
@@ -177,21 +177,33 @@ def outcomes(inputs: Sequence[UpsertInput], id_property: str, batch: Batch) -> l
 
 def attribute(
     keys: Sequence[str], id_property: str | None, response: httpx.Response
-) -> Iterator[tuple[str, Record]]:
-    """Pair each read record with the requested keys it answers."""
+) -> tuple[list[tuple[str, Record]], bool]:
+    """Pair each read record with the requested keys it answers.
+
+    Returns:
+        The pairs, and whether a record matched no key. The single record read for a single key
+        answers it, whatever value it now holds.
+
+    Raises:
+        HubSpotError: The read failed, or a single key got several records.
+    """
     batch = parse(Batch, response)
     for error in batch.errors:
         # A missing record is an absent key; anything else must not look like one.
         if error.category != "OBJECT_NOT_FOUND":
             raise HubSpotError(response.status_code, code_of(error.category, response.status_code))
+    if len(keys) == 1:
+        if len(batch.results) > 1:
+            raise HubSpotError(response.status_code, "unmatched_result")
+        return [(keys[0], record) for record in batch.results], False
+    pairs: list[tuple[str, Record]] = []
+    stray = False
     for record in batch.results:
         if id_property is None:
             answered = {record.id, *record.merged_from()}
         else:
-            answered = {_normalized(id_property, record.properties.get(id_property) or "")}
-        matched = [key for key in keys if _normalized(id_property, key) in answered]
-        # An unattributed record would be read as absent, then overwritten.
-        if not matched:
-            raise HubSpotError(response.status_code, "unmatched_result")
-        for key in matched:
-            yield key, record
+            answered = {normalize_key(id_property, record.properties.get(id_property) or "")}
+        matched = [key for key in keys if normalize_key(id_property, key) in answered]
+        stray = stray or not matched
+        pairs.extend((key, record) for key in matched)
+    return pairs, stray

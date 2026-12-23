@@ -95,3 +95,15 @@ def test_search_returns_the_window_in_record_id_order() -> None:
     assert [r.properties for r in found] == [{"name": "Later"}, {"name": "Beta"}]
     newest = fake.records["companies"]["A"].modified_at
     assert list(fake.search_modified_since("companies", WINDOW[0], newest, ["name"])) == found[1:]
+
+
+def test_the_fake_ignores_the_case_of_an_email_key() -> None:
+    fake = FakeHubSpot()
+    both = [UpsertInput("Ann@a.test", {}), UpsertInput("ann@a.test", {})]
+    with pytest.raises(HubSpotError) as error:
+        fake.batch_upsert("contacts", "email", both)
+    assert error.value.category == "duplicate_in_batch"
+    fake.batch_upsert("contacts", "email", [UpsertInput("ann@a.test", {"firstname": "Ann"})])
+    assert fake.batch_read_by_key("contacts", "email", ["ANN@a.test"], ["firstname"]) == {
+        "ANN@a.test": {"firstname": "Ann"}
+    }

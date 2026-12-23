@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from kit.contracts.models import TargetValues
 from kit.errors import HubSpotError
 from kit.hubspot.port import HubSpotRecord, UpsertInput, UpsertOutcome
+from kit.hubspot.wire import normalize_key
 
 
 class FakeHubSpot:
@@ -35,7 +36,7 @@ class FakeHubSpot:
         self, object_type: str, id_property: str, inputs: Sequence[UpsertInput]
     ) -> list[UpsertOutcome]:
         """See `HubSpotPort.batch_upsert`."""
-        if len({item.key for item in inputs}) != len(inputs):
+        if len({normalize_key(id_property, item.key) for item in inputs}) != len(inputs):
             raise HubSpotError(400, "duplicate_in_batch")
         return [self._upsert(object_type, id_property, item) for item in inputs]
 
@@ -78,7 +79,10 @@ class FakeHubSpot:
     def _find(self, object_type: str, id_property: str | None, key: str) -> str | None:
         """Return the storage key of the record answering to `key`."""
         for stored, record in self.records.get(object_type, {}).items():
-            if id_property is not None and record.properties.get(id_property) == key:
+            value = None if id_property is None else record.properties.get(id_property)
+            if value is not None and normalize_key(id_property, value) == normalize_key(
+                id_property, key
+            ):
                 return stored
             if id_property is None and key in (record.hubspot_id, *record.merged_from):
                 return stored

@@ -7,6 +7,7 @@ import pytest
 
 from kit.errors import HubSpotError
 from tests.kit.hubspot_support import (
+    Handler,
     batch,
     body_of,
     make,
@@ -63,8 +64,42 @@ def test_a_read_error_other_than_not_found_fails_the_read() -> None:
     assert raised.value.category == "validation_error"
 
 
-def test_a_read_result_that_matches_no_requested_key_fails_the_read() -> None:
-    client = make(lambda request: batch([record("99")]))
+def contacts(secondary: dict[str, str], known: list[str]) -> tuple[list[list[str]], Handler]:
+    """Answer a read by email; a secondary address comes back under the primary one."""
+    requests: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked = [item["id"] for item in body_of(request)["inputs"]]
+        requests.append(asked)
+        return batch(
+            [
+                record(f"id-{key}", email=secondary.get(key, key), firstname=key)
+                for key in asked
+                if key in known or key in secondary
+            ]
+        )
+
+    return requests, handler
+
+
+def test_a_secondary_email_is_read_again_alone_and_answers_its_key() -> None:
+    requests, handler = contacts({"old@a.test": "new@a.test"}, ["ann@a.test", "bob@a.test"])
+    keys = ["ann@a.test", "old@a.test", "bob@a.test"]
+    found = make(handler).batch_read_by_key("contacts", "email", keys, ["firstname"])
+    assert found == {key: {"firstname": key} for key in keys}
+    assert requests == [keys, ["old@a.test"]]
+
+
+def test_only_the_unmatched_keys_are_read_again_and_an_empty_answer_is_absent() -> None:
+    requests, handler = contacts({"old@a.test": "new@a.test"}, ["ann@a.test"])
+    keys = ["ann@a.test", "old@a.test", "none@a.test"]
+    found = make(handler).batch_read_by_key("contacts", "email", keys, [])
+    assert sorted(found) == ["ann@a.test", "old@a.test"]
+    assert requests == [keys, ["old@a.test"], ["none@a.test"]]
+
+
+def test_two_results_for_a_single_key_fail_the_read() -> None:
+    client = make(lambda request: batch([record("98"), record("99")]))
     with pytest.raises(HubSpotError) as error:
         client.batch_read_by_key("companies", None, ["1"], [])
     assert error.value.category == "unmatched_result"
