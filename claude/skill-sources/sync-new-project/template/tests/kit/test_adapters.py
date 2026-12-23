@@ -217,7 +217,7 @@ def test_an_oversized_file_is_refused_and_does_not_hold_the_others(
     for module in (
         "kit.transports.files",
         "kit.runner.adapters.csv_file",
-        "kit.runner.adapters.csv_replay",
+        "kit.runner.adapters.csv_archives",
     ):
         monkeypatch.setattr(f"{module}.MAX_FILE_BYTES", len(GOOD))
     inbox.drop("companies_big.csv", GOOD + b"C3;Gamma\n", age=7200)

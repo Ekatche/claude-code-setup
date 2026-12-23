@@ -8,6 +8,9 @@ from typing import Protocol
 from kit.contracts.models import SourceRow
 from kit.mapping.engine import MappedRecord
 
+# Reason of a record or file whose values may be older than what the target holds.
+OUTDATED = "newer_file_processed"
+
 
 @dataclass(frozen=True)
 class SourceItem:
@@ -17,10 +20,13 @@ class SourceItem:
         ref: Opaque pointer to the record, holding no field value. A ref is never reused for
             another record: a file ref carries the file name, its digest and the line.
         row: The record.
+        outdated: Whether the source gave newer records since this one, as a whole; only a
+            replay reads such a record.
     """
 
     ref: str
     row: SourceRow
+    outdated: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,16 +71,20 @@ class RecordSource(Protocol):
 
         A reference whose file or record no longer exists gives
         `RejectedItem(ref, "source_gone")`. A reference to a whole file that can now be read
-        gives its records instead, under their own refs.
+        gives its records instead, under their own refs; once they are all handled,
+        `commit` counts that file as processed.
         """
         ...
 
     def replay_batch(self, refs: Sequence[str]) -> list[str]:
-        """Give the refs one replay run may read together; the others wait for the next."""
+        """Give the refs one replay may read together, oldest value first; the others wait.
+
+        A replay calls it once, under the lock of the flow, right before `read_refs`.
+        """
         ...
 
     def commit(self, *, success: bool) -> None:
-        """Close what the last `read` opened, according to the outcome of the run."""
+        """Close what the last `read` or `read_refs` opened, by the outcome of the run."""
         ...
 
     def write_back(self, ref: str, target_id: str) -> None:

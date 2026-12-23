@@ -4,15 +4,16 @@ import hashlib
 import json
 import sys
 import time
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from kit.contracts.models import AbortPolicy, Flow, MappingFile, TargetValues
 from kit.errors import CursorMissing, RowRejected, RunAborted
 from kit.mapping.engine import apply_mapping
 from kit.runner import write_back
-from kit.runner.ports import RecordSource, RecordTarget, RejectedItem, SourceItem
+from kit.runner.ports import OUTDATED, RecordSource, RecordTarget, RejectedItem, SourceItem
+from kit.runner.replay_letters import Replay
 from kit.runner.report import report_run, report_window_capped, report_write_back_pending
 from kit.runner.window import ReadWindow, read_window, reads_by_time
 from kit.runner.write_mode import WriteMode
@@ -30,21 +31,6 @@ class _Rejection:
     key: str | None
     reason: str
     ref: str
-
-
-@dataclass
-class Replay:
-    """Records to read again instead of a window, and what became of them.
-
-    Attributes:
-        refs: Source references to read.
-        failed: References the run sent back to the dead letters.
-        gone: References whose record no longer exists.
-    """
-
-    refs: Sequence[str]
-    failed: set[str] = field(default_factory=set)
-    gone: set[str] = field(default_factory=set)
 
 
 def run_flow(
@@ -70,8 +56,9 @@ def run_flow(
         write_mode: `dry_run` writes nothing outside the dead letters and the journal.
         now: Time of the run; end of the window and next cursor, unless the window is capped.
         since_override: Start of the window, instead of the one the cursor gives.
-        replay: Read these records only. The abort thresholds do not apply, the cursor does
-            not move and the run is not journaled, so it never counts as a run of the flow.
+        replay: Read the records of its dead letters only, chosen under the lock. The abort
+            thresholds do not apply, the cursor does not move and the run is not journaled, so
+            it never counts as a run of the flow.
 
     Returns:
         The summary of the run; `failed` with zero counts when the flow is already locked.
@@ -118,8 +105,6 @@ def _recorded(run: Run, since_override: datetime | None, replay: Replay | None) 
     summary = _summary(run, status)
     if replay is None:
         run.state.record_run(summary)
-    else:
-        replay.failed.update(run.tally.failed)
     report_run(summary, reason=reason, rejected_by_reason=run.tally.reasons)
     return summary
 
@@ -145,6 +130,7 @@ def _execute(
     """Read, then write; return the status and why it failed, if it did."""
     if replay is None and since_override is None:
         _require_cursor(run)
+    held = {} if replay is None else run.state.pending_write_backs(run.flow.id)
     if run.write_mode == "apply":
         run.tally.refuse(write_back.drain(run.flow.id, run.source, run.state))
     if replay is None:
@@ -152,7 +138,7 @@ def _execute(
         items = run.source.read(window.since, window.until)
     else:
         window = None
-        items = run.source.read_refs(replay.refs)
+        items = replay.open(run, held)
     pending = _screen(run, items, replay)
     if run.write_mode == "dry_run":
         run.tally.written = len(pending)
@@ -166,6 +152,8 @@ def _execute(
         return "failed", "reject_ratio"
     _renew(run)
     run.source.commit(success=True)
+    if replay is not None:
+        replay.close(run)
     if window is not None and window.moves_cursor:
         run.state.set_cursor(run.flow.id, window.until)
     return _finished_status(run), None
@@ -208,7 +196,7 @@ def _screen(
     streak = longest = 0
     for item in items:
         run.tally.read += 1
-        result = _translate(run, item, seen)
+        result = _translate(run, item, seen, replay)
         if isinstance(result, _Rejection):
             rejections.append(result)
             streak += 1
@@ -251,14 +239,23 @@ def _store(run: Run, rejections: list[_Rejection], replay: Replay | None) -> Non
         run.tally.failed.append(rejection.ref)
 
 
-def _translate(run: Run, item: SourceItem | RejectedItem, seen: set[str]) -> Pending | _Rejection:
-    """Map one item and give it an identity no earlier row of the run has."""
+def _translate(
+    run: Run, item: SourceItem | RejectedItem, seen: set[str], replay: Replay | None
+) -> Pending | _Rejection:
+    """Map one item and give it an identity no earlier row of the run has.
+
+    An outdated record is rejected without its key: a letter that held it would be replayed.
+    """
     if isinstance(item, RejectedItem):
         return _Rejection(None, item.reason, item.ref)
     try:
         record = apply_mapping(run.mapping, item.row, run.flow.direction)
     except RowRejected as error:
+        if replay is not None and replay.outdates(item, error.key):
+            return _Rejection(None, OUTDATED, item.ref)
         return _Rejection(error.key, error.reason, item.ref)
+    if replay is not None and replay.outdates(item, record.key):
+        return _Rejection(None, OUTDATED, item.ref)
     identity = record.key if record.key is not None else item.ref
     if identity in seen:
         return _Rejection(record.key, "duplicate_key_in_batch", item.ref)

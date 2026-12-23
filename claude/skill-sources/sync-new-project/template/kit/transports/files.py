@@ -146,18 +146,10 @@ def archive_name(name: str) -> str:
     return f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}_{name}"
 
 
-def processed_since(transport: FileTransport, name: str, file_glob: str) -> bool:
-    """Tell whether a file matching the glob was processed since `name` was archived.
-
-    Archive times have a one-second resolution: the same second counts as since. A `name`
-    that is not an archive has no archive time, and nothing is since it.
-    """
+def archive_time(name: str) -> str | None:
+    """Give the time an archive name starts with, which sorts as text; `None` without one."""
     archived = _ARCHIVED.match(name)
-    if archived is None:
-        return False
-    others = transport.list(f"processed/*Z_{file_glob}")
-    stamps = (_ARCHIVED.match(other.name) for other in others)
-    return any(stamp is not None and stamp[1] >= archived[1] for stamp in stamps)
+    return None if archived is None else archived[1]
 
 
 def check_size(size: int) -> None:

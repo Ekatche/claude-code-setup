@@ -7,6 +7,7 @@ from datetime import datetime
 
 from kit.contracts.models import MappingFile, Source
 from kit.errors import TransportError
+from kit.runner.adapters.csv_archives import CsvArchives
 from kit.runner.adapters.csv_format import (
     DIGEST_CHARS,
     TOO_LARGE,
@@ -83,9 +84,10 @@ class CsvFileSource:
         owned = (rule.erp for rule in mapping.fields if rule.owner == "erp")
         columns = frozenset((mapping.key.erp, *owned))
         self._format = CsvFormat(source.encoding, source.delimiter, columns)
-        self._replay = CsvReplay(
+        archives = CsvArchives(
             transport, self._format, state, flow_id=flow_id, pattern=self._pattern
         )
+        self._replay = CsvReplay(archives, self._format)
         self._now = now
         self._taken: list[_Taken] = []
 
@@ -95,6 +97,7 @@ class CsvFileSource:
         Files already seen, and files too large to be read, are all taken in the same run.
         """
         self._taken = []
+        self._replay.forget()
         chosen: _Chosen | None = None
         listed = self._transport.list(self._pattern)
         for file in ready_files(listed, now=self._now(), min_age_seconds=self._min_age):
@@ -111,16 +114,19 @@ class CsvFileSource:
 
     def replay_batch(self, refs: Sequence[str]) -> list[str]:
         """See `RecordSource.replay_batch` and `CsvReplay.batch`."""
+        self._taken = []
         return self._replay.batch(refs)
 
     def commit(self, *, success: bool) -> None:
         """Archive the files of the last read; a failed run keeps them.
 
         Only a processed file is remembered: a refused one is read again once its cause is
-        fixed.
+        fixed. The file a replay recovered is archived already, and remembered from now on.
         """
         if not success:
+            self._replay.forget()
             return
+        self._replay.commit()
         while self._taken:
             taken = self._taken[0]
             self._transport.move(taken.name, taken.folder)
