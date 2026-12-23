@@ -1,4 +1,8 @@
 import json
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -51,3 +55,57 @@ def test_fields_cannot_override_the_base_keys(capsys: pytest.CaptureFixture[str]
     get_logger("base").info("real", extra={"fields": {"event": "fake", "level": "fake"}})
     line = json.loads(capsys.readouterr().out)
     assert (line["event"], line["level"]) == ("real", "INFO")
+
+
+def test_redact_masks_sensitive_keys_at_any_depth() -> None:
+    assert redact({"ctx": {"token": "x", "n": 1}}) == {"ctx": {"token": "***", "n": 1}}
+    assert redact({"items": [{"password": "p"}, 2]}) == {"items": [{"password": "***"}, 2]}
+    assert redact({"pair": ({1: {"secret": "s"}},)}) == {"pair": [{1: {"secret": "***"}}]}
+
+
+def test_exception_is_logged_by_type_and_stack_without_its_message(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    try:
+        raise ValueError("secret-value-123")
+    except ValueError:
+        get_logger("exc").exception("run_failed")
+    out = capsys.readouterr().out
+    line = json.loads(out)
+    assert line["error_type"] == "ValueError"
+    assert line["stack"][-1].startswith("test_log.py:")
+    assert line["stack"][-1].endswith(
+        " in test_exception_is_logged_by_type_and_stack_without_its_message"
+    )
+    assert "secret-value-123" not in out
+
+
+def test_known_safe_types_are_serialized(capsys: pytest.CaptureFixture[str]) -> None:
+    fields = {
+        "at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+        "day": date(2026, 1, 2),
+        "amount": Decimal("1.50"),
+        "id": UUID(int=1),
+        "file": Path("in/a.csv"),
+    }
+    get_logger("types").info("typed", extra={"fields": fields})
+    line = json.loads(capsys.readouterr().out)
+    assert {name: line[name] for name in fields} == {
+        "at": "2026-01-02T03:04:05+00:00",
+        "day": "2026-01-02",
+        "amount": "1.50",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "file": "in/a.csv",
+    }
+
+
+class _Leaky:
+    def __str__(self) -> str:
+        return "secret-value-123"
+
+
+def test_unknown_object_is_logged_as_its_type_name(capsys: pytest.CaptureFixture[str]) -> None:
+    get_logger("leak").info("seen", extra={"fields": {"obj": _Leaky()}})
+    out = capsys.readouterr().out
+    assert json.loads(out)["obj"] == "<_Leaky>"
+    assert "secret-value-123" not in out
