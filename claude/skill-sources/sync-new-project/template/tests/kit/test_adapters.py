@@ -214,7 +214,11 @@ def test_one_unseen_file_is_read_per_run_oldest_first(inbox: Inbox) -> None:
 def test_an_oversized_file_is_refused_and_does_not_hold_the_others(
     inbox: Inbox, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for module in ("kit.transports.files", "kit.runner.adapters.csv_file"):
+    for module in (
+        "kit.transports.files",
+        "kit.runner.adapters.csv_file",
+        "kit.runner.adapters.csv_replay",
+    ):
         monkeypatch.setattr(f"{module}.MAX_FILE_BYTES", len(GOOD))
     inbox.drop("companies_big.csv", GOOD + b"C3;Gamma\n", age=7200)
     inbox.drop("companies_1.csv", GOOD)

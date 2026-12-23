@@ -188,3 +188,64 @@ def test_replay_reads_one_refused_file_at_a_time_oldest_first(inbox: Inbox) -> N
 
     assert names(target)[2:] == ["New", "New", "é"]
     assert (second.replayed, second.pending) == (1, 0)
+
+
+def current(target: FakeTarget) -> dict[str | None, str | None]:
+    """The name each key ends with: writes the target refused do not count."""
+    return {
+        record.key: record.values["name"]
+        for batch in target.writes
+        for record in batch
+        if record.key not in target.errors
+    }
+
+
+def archived_long_ago(inbox: Inbox) -> None:
+    """Archive names have a one-second resolution: date what was processed before."""
+    for path in (inbox.root / "processed").iterdir():
+        path.rename(path.with_name(f"20000101T000000Z_{path.name.partition('_')[2]}"))
+
+
+def test_a_row_refused_by_a_replay_never_overwrites_the_next_refused_file(inbox: Inbox) -> None:
+    target = FakeTarget(errors={"C1": "conflict"})
+    for name, data, age in (("day1", OLD, 7200), ("day2", NEW + b"C3;\xe9\n", 3600)):
+        inbox.drop(f"companies_{name}.csv", data, age=age)
+        run(inbox, inbox.source, target)
+    replay(inbox, target)
+    target.errors = {}
+
+    second = replay(inbox, target)
+    third = replay(inbox, target)
+
+    assert current(target) == {"C1": "New", "C2": "New", "C3": "é"}
+    assert (second.pending, third.pending, third.summary.written) == (0, 0, 0)
+
+
+def test_an_older_row_letter_never_meets_a_refused_file_in_one_batch(inbox: Inbox) -> None:
+    target = FakeTarget(errors={"C1": "conflict"})
+    inbox.drop("companies_1.csv", b"code;name\nC1;Before\n", age=7200)
+    run(inbox, inbox.source, target)
+    archived_long_ago(inbox)
+    inbox.drop("companies_2.csv", NEW + b"C3;\xe9\n")
+    run(inbox, inbox.source, target)
+    target.errors = {}
+
+    result = replay(inbox, target)
+
+    assert current(target) == {"C1": "New", "C2": "New", "C3": "é"}
+    assert (result.summary.status, result.summary.rejected, result.pending) == ("success", 0, 0)
+
+
+def test_a_blocked_refused_file_does_not_starve_row_letters(inbox: Inbox) -> None:
+    target = FakeTarget(errors={"C1": "conflict"})
+    inbox.drop("companies_1.csv", OLD, age=7200)
+    run(inbox, inbox.source, target)
+    inbox.drop("companies_2.csv", NEW)
+    run(inbox, fixed(inbox), target)
+    target.errors = {}
+
+    result = replay(inbox, target)
+
+    assert current(target) == {"C1": "New", "C2": "New"}
+    assert (result.replayed, result.pending) == (1, 1)
+    assert letters(inbox) == ["newer_file_processed"]
