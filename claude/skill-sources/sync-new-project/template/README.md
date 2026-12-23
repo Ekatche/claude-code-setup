@@ -1,27 +1,27 @@
 # client-sync
 
-Synchronization between an ERP exchange folder and HubSpot. One flow is one Python file, one
-mapping is one JSON file, and `lib/` holds the helpers the flows call.
+Synchronization between an ERP exchange folder and HubSpot. One flow is one Python file and one
+mapping is one JSON file, each in the folder of its direction: `to_hubspot/` or `from_hubspot/`.
 
 | Path | What it holds |
 |---|---|
-| `flows/companies.py` | ERP file in `incoming/` to HubSpot companies |
-| `flows/deals.py` | HubSpot deals to an ERP file in `outgoing/` |
-| `mappings/*.json` | Source column on the left, HubSpot property on the right |
+| `flows/to_hubspot/companies.py` | ERP file in `incoming/` to HubSpot companies |
+| `flows/from_hubspot/deals.py` | HubSpot deals to an ERP file in `outgoing/` |
+| `mappings/<direction>/*.json` | Source column on the left, HubSpot property on the right |
 | `scheduler.py` | One line per flow with its cron expression |
 | `lib/` | HubSpot, files (local or SFTP), CSV, mapping, settings, cursor |
 
 ## A flow file
 
-Read `run()` in `flows/companies.py` from top to bottom: pick the oldest file, read and check it,
+Read `run()` in `flows/to_hubspot/companies.py` from top to bottom: pick the oldest file, read and check it,
 map each row, and in apply mode check the HubSpot account, upsert by key, move the file to
 `processed/`. Then report the refused rows and log one line. Conversions (dates, numbers) are plain
 functions of the flow file.
 
 ## Add a flow
 
-1. Copy the closest file of `flows/` and rename `FLOW`, `MAPPING`, `PATTERN` and the converters.
-2. Write its mapping in `mappings/`.
+1. Copy the closest file of its direction in `flows/`; rename `FLOW`, `MAPPING` and the converters.
+2. Write its mapping in the same direction folder of `mappings/`.
 3. Add its `add_job` line in `scheduler.py`. Write days of the week as names (`mon-fri`): the
    scheduler counts day 0 as Monday, not Sunday.
 
@@ -32,8 +32,8 @@ uv sync
 cp .env.example .env               # fill HUBSPOT_TOKEN and HUBSPOT_PORTAL_ID
 mkdir -p var/incoming
 cp my_export.csv var/incoming/companies.csv
-make run FLOW=companies
-make run FLOW=deals ARGS="--since 2026-01-01T00:00:00Z"
+make run FLOW=to_hubspot.companies
+make run FLOW=from_hubspot.deals ARGS="--since 2026-01-01T00:00:00Z"
 make check                         # lint, format, types, tests
 ```
 
@@ -98,12 +98,12 @@ In Docker: `docker compose -f docker/compose.yaml logs -f scheduler`, and
    `docker compose -f docker/compose.yaml run --rm -T scheduler sh -c 'cat > var/known_hosts' < known_hosts`
    The server folders `incoming/` and `outgoing/` must exist.
 4. Dry run on a real file, and read the refused rows:
-   `docker compose -f docker/compose.yaml run --build --rm scheduler python -m flows.companies`.
+   `docker compose -f docker/compose.yaml run --build --rm scheduler python -m flows.to_hubspot.companies`.
    Without SFTP, copy the file first:
    `docker compose -f docker/compose.yaml cp export.csv scheduler:/app/var/incoming/companies.csv`
    (after `make up`, still in dry run).
 5. Set `SYNC_WRITE_MODE=apply`, then run the deals flow once with its start date:
-   `docker compose -f docker/compose.yaml run --rm scheduler python -m flows.deals --since 2026-01-01T00:00:00Z`
+   `docker compose -f docker/compose.yaml run --rm scheduler python -m flows.from_hubspot.deals --since 2026-01-01T00:00:00Z`
 6. `make up`. Flows run at the times set in `scheduler.py` (UTC).
 
 Agree with the sender of the files: one new file name per export (a date in the name), uploaded

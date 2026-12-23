@@ -8,7 +8,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from flows import companies, deals
+from flows.from_hubspot import deals
+from flows.to_hubspot import companies
 from lib.config import ConfigError, Outage, RunResult, SyncError, UnreadableFile
 from lib.csvfile import read_rows
 from lib.state import read_cursor, write_cursor
@@ -152,11 +153,11 @@ def test_deals_writes_the_file_and_moves_the_cursor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SYNC_WRITE_MODE", "apply")
-    write_cursor("deals", SINCE)
+    write_cursor(deals.FLOW, SINCE)
     assert deals.run(client=_api(_one_deal, [])) == RunResult(read=1, sent=1, rejected=0)
     [output] = (tmp_path / "outgoing").iterdir()
     assert output.read_text().splitlines()[1] == "7;'=Roof;;2026-02-03"
-    cursor = read_cursor("deals")
+    cursor = read_cursor(deals.FLOW)
     assert cursor is not None and cursor > SINCE
 
 
@@ -164,11 +165,11 @@ def test_deals_keeps_the_cursor_when_the_write_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SYNC_WRITE_MODE", "apply")
-    write_cursor("deals", SINCE)
+    write_cursor(deals.FLOW, SINCE)
     (tmp_path / "outgoing").write_text("a file where the folder should be")
     with pytest.raises(Outage, match="the cursor did not move"):
         deals.run(client=_api(_one_deal, []))
-    assert read_cursor("deals") == SINCE
+    assert read_cursor(deals.FLOW) == SINCE
 
 
 def test_deals_without_a_cursor_asks_for_since() -> None:
@@ -185,5 +186,7 @@ def test_an_expected_error_prints_one_line_and_no_traceback(
         companies.main()
     assert stopped.value.code == 1
     [line] = capsys.readouterr().err.splitlines()
-    assert line.startswith("ERROR companies: environment variable HUBSPOT_TOKEN is not set")
+    assert line.startswith(
+        "ERROR to_hubspot.companies: environment variable HUBSPOT_TOKEN is not set"
+    )
     assert "Traceback" not in line

@@ -8,7 +8,7 @@ check:
 test:
 	uv run pytest -q
 
-# make run FLOW=companies ; make run FLOW=deals ARGS="--since 2026-01-01T00:00:00Z"
+# make run FLOW=to_hubspot.companies ; make run FLOW=from_hubspot.deals ARGS="--since 2026-01-01T00:00:00Z"
 run:
 	uv run --env-file .env python -m flows.$(FLOW) $(ARGS)
 

@@ -1,4 +1,4 @@
-"""Deals: the HubSpot deals modified since the last run, written to one ERP file."""
+"""HubSpot to ERP, deals: the deals modified since the last run, written to one ERP file."""
 
 import argparse
 import logging
@@ -24,8 +24,8 @@ from lib.csvfile import write_rejects, write_rows
 from lib.mapping import Mapping, load_mapping, to_source
 from lib.state import read_cursor, write_cursor
 
-FLOW = "deals"
-MAPPING = "mappings/deals.json"
+FLOW = "from_hubspot.deals"
+MAPPING = "mappings/from_hubspot/deals.json"
 # HubSpot search lags behind the writes: each run goes back a little, a deal may be sent twice.
 OVERLAP = timedelta(minutes=5)
 

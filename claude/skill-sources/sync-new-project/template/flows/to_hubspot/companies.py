@@ -1,4 +1,4 @@
-"""Companies: one ERP file per run, written to HubSpot by `erp_id`."""
+"""ERP to HubSpot, companies: one ERP file per run, written to HubSpot by `erp_id`."""
 
 import logging
 import sys
@@ -20,8 +20,8 @@ from lib.config import (
 from lib.csvfile import read_rows, write_rejects
 from lib.mapping import Mapping, load_mapping, to_hubspot
 
-FLOW = "companies"
-MAPPING = "mappings/companies.json"
+FLOW = "to_hubspot.companies"
+MAPPING = "mappings/to_hubspot/companies.json"
 PATTERN = "incoming/companies*.csv"
 
 logger = logging.getLogger(__name__)

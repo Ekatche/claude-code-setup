@@ -9,7 +9,8 @@ from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from flows import companies, deals
+from flows.from_hubspot import deals
+from flows.to_hubspot import companies
 from lib.config import SyncError, setup_logging
 
 logger = logging.getLogger(__name__)
@@ -38,12 +39,12 @@ def main() -> None:
         job_defaults={"coalesce": True, "misfire_grace_time": None, "max_instances": 1},
     )
     scheduler.add_job(
-        guarded("companies", companies.run),
+        guarded(companies.FLOW, companies.run),
         CronTrigger.from_crontab("*/15 * * * *"),
-        name="companies",
+        name=companies.FLOW,
     )
     scheduler.add_job(
-        guarded("deals", deals.run), CronTrigger.from_crontab("5 * * * *"), name="deals"
+        guarded(deals.FLOW, deals.run), CronTrigger.from_crontab("5 * * * *"), name=deals.FLOW
     )
 
     def stop(*_: object) -> None:

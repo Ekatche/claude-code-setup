@@ -21,9 +21,9 @@ CACHES = {".venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache",
 EXPECTED = {
     ".env.example", ".gitignore", ".gitlab-ci.yml", "Makefile", "README.md", "VERSION",
     "pyproject.toml", "uv.lock", "scheduler.py", "docker/Dockerfile", "docker/compose.yaml",
-    "docker/Dockerfile.dockerignore", "flows/companies.py", "flows/deals.py",
+    "docker/Dockerfile.dockerignore", "flows/to_hubspot/companies.py", "flows/from_hubspot/deals.py",
     "lib/config.py", "lib/csvfile.py", "lib/files.py", "lib/hubspot.py", "lib/hubspot_send.py", "lib/mapping.py",
-    "lib/state.py", "mappings/companies.json", "mappings/deals.json",
+    "lib/state.py", "mappings/to_hubspot/companies.json", "mappings/from_hubspot/deals.json",
     "tests/test_flows.py", "tests/test_hubspot.py", "tests/test_mapping.py",
 }
 

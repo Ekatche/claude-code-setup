@@ -42,9 +42,9 @@ what a sync does, from top to bottom.
 ## The shape
 
 ```
-flows/companies.py     ERP file -> HubSpot companies
-flows/deals.py         HubSpot deals -> ERP file
-mappings/companies.json, mappings/deals.json
+flows/to_hubspot/companies.py    ERP file -> HubSpot companies
+flows/from_hubspot/deals.py      HubSpot deals -> ERP file
+mappings/to_hubspot/companies.json, mappings/from_hubspot/deals.json
 lib/hubspot.py         batch upsert, search, retry, portal guard
 lib/files.py           newest, read, write, move; local folder or SFTP
 lib/csvfile.py         read rows, write rows, write rejects
@@ -71,6 +71,8 @@ functions named in the flow file, where the reader sees them.
 
 ### Rules
 
+- Flows and mappings sit in one folder per direction, named from HubSpot's side. The name of a
+  flow carries its direction (`to_hubspot.companies`): in logs, errors, rejects and cursor files.
 - Dry run by default. A flow writes only when `SYNC_WRITE_MODE=apply`.
 - Before the first write, the HubSpot account id must equal `HUBSPOT_PORTAL_ID`.
 - File to HubSpot: one file per run, the oldest first. All its rows are upserted by key, so a
