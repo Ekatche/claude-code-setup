@@ -17,7 +17,8 @@ jobs:
             tests/test-hooks-gemini.sh tests/test-agents.py tests/test-skills-gemini.py \
             tests/test-references.py tests/test-router.py freshness-check.py \
             tests/test-inventory.py tests/test-cartographie-scripts.py \
-            tests/test-usage.py tests/test-sync-template.py tests/test-micro.py
+            tests/test-usage.py tests/test-sync-template.py tests/test-micro.py \
+            tests/micro_world.py
 
       - name: Test de scrub-check lui-même
         run: bash tests/test-scrub-check.sh
