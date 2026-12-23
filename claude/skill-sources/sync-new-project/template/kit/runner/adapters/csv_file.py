@@ -87,9 +87,11 @@ class CsvFileSource:
         archives = CsvArchives(
             transport, self._format, state, flow_id=flow_id, pattern=self._pattern
         )
+        self._archives = archives
         self._replay = CsvReplay(archives, self._format)
         self._now = now
         self._taken: list[_Taken] = []
+        self._reading: str | None = None  # digest of the file of the run, once it can be read
 
     def read(self, since: datetime | None, until: datetime) -> Iterator[SourceItem | RejectedItem]:
         """See `RecordSource.read`. The window is ignored: the oldest file not yet seen is read.
@@ -97,6 +99,7 @@ class CsvFileSource:
         Files already seen, and files too large to be read, are all taken in the same run.
         """
         self._taken = []
+        self._reading = None
         self._replay.forget()
         chosen: _Chosen | None = None
         listed = self._transport.list(self._pattern)
@@ -106,6 +109,7 @@ class CsvFileSource:
             else:
                 chosen = self._consider(file.name, chosen)
         if chosen is not None:
+            self._reading = chosen.digest if chosen.refusal is None else None
             yield from self._items(chosen)
 
     def read_refs(self, refs: Sequence[str]) -> Iterator[SourceItem | RejectedItem]:
@@ -115,7 +119,14 @@ class CsvFileSource:
     def replay_batch(self, refs: Sequence[str]) -> list[str]:
         """See `RecordSource.replay_batch` and `CsvReplay.batch`."""
         self._taken = []
+        self._reading = None
         return self._replay.batch(refs)
+
+    def start_writing(self) -> None:
+        """See `RecordSource.start_writing`: older files must not overwrite this one."""
+        if self._reading is not None:
+            self._archives.start_run(self._reading)
+        self._replay.start()
 
     def commit(self, *, success: bool) -> None:
         """Archive the files of the last read; a failed run keeps them.

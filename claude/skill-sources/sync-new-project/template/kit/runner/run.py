@@ -143,6 +143,7 @@ def _execute(
     if run.write_mode == "dry_run":
         run.tally.written = len(pending)
         return _finished_status(run), None
+    run.source.start_writing()
     supersede(run, run.tally.unchanged)
     for batch in batches(pending, BATCH_SIZE):
         write_batch(run, batch)

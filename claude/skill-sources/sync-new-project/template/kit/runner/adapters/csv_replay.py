@@ -91,6 +91,11 @@ class CsvReplay:
                     yield item
         self._files = {}
 
+    def start(self) -> None:
+        """Count the files whose records were given as newer, before their first write."""
+        for found in self._recovered:
+            self._archives.start_recovery(found)
+
     def commit(self) -> None:
         """Count the files whose records were all given, and handled since, as processed."""
         for found in self._recovered:
@@ -126,13 +131,27 @@ class CsvReplay:
 
     def _first_whole(self, refs: Sequence[_Ref]) -> _Ref | None:
         """Give the oldest whole-file ref, leaving out the files a run will read anyway."""
+        oldest: _Ref | None = None
         for ref in refs:
-            if ref.line == 0:
-                self._load([ref])
-                loaded = self._files[ref.file]
-                if loaded is None or loaded.found.archived or loaded.found.seen:
-                    return ref
-        return None
+            if ref.line > 0:
+                continue
+            self._load([ref])
+            loaded = self._files[ref.file]
+            if loaded is not None and not (loaded.found.archived or loaded.found.seen):
+                self._drop_rows(ref)
+            elif oldest is None or self._order(ref) < self._order(oldest):
+                if oldest is not None:
+                    self._drop_rows(oldest)
+                oldest = ref
+            else:
+                self._drop_rows(ref)
+        return oldest
+
+    def _drop_rows(self, ref: _Ref) -> None:
+        """Free the content of a file that waits; its rows wait with it, so none is read."""
+        loaded = self._files[ref.file]
+        if loaded is not None and not loaded.found.processed:
+            self._files[ref.file] = _Loaded(replace(loaded.found, data=b""), {})
 
     def _gives_records(self, ref: _Ref) -> bool:
         loaded = self._files[ref.file]

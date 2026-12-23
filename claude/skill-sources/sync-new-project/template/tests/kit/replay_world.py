@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from kit.contracts.models import MappingFile
+from kit.contracts.models import AbortPolicy, MappingFile
+from kit.errors import PartialWrite, TransportError
 from kit.mapping.engine import MappedRecord
 from kit.runner.adapters import CsvFileSource
 from kit.runner.ports import WriteOutcome
@@ -43,14 +44,26 @@ NO_VALUE = MappingFile.model_validate(
 
 @dataclass
 class HoldingTarget(FakeTarget):
-    """`FakeTarget` that keeps the name each key holds."""
+    """`FakeTarget` that keeps the name each key holds.
+
+    With `fails_after`, a call handles that many records at most, then fails as an outage does.
+    """
 
     held: dict[str | None, str | None] = field(default_factory=dict)
+    fails_after: int | None = None
 
     def write(
         self, records: Sequence[MappedRecord], operations: frozenset[str]
     ) -> list[WriteOutcome]:
-        outcomes = super().write(records, operations)
+        if self.fails_after is None:
+            return self._hold(records, operations)
+        outcomes = self._hold(records[: self.fails_after], operations)
+        raise PartialWrite(outcomes, TransportError("target: status 503"))
+
+    def _hold(
+        self, records: Sequence[MappedRecord], operations: frozenset[str]
+    ) -> list[WriteOutcome]:
+        outcomes = FakeTarget.write(self, records, operations)
         for record, outcome in zip(records, outcomes, strict=True):
             if outcome.error is None:
                 self.held[record.key] = record.values["name"]
@@ -84,6 +97,7 @@ class World:
         self.target = HoldingTarget()
         self.encoding = "utf-8"
         self.mapping = MAPPING
+        self.flow = FLOW_OF_FILES
         self._age = 1_000_000
         self._archived_at = datetime(2026, 1, 1, tzinfo=UTC)
         monkeypatch.setattr("kit.transports.local.archive_name", self._archive_name)
@@ -100,9 +114,14 @@ class World:
         for copy in (name, f"{name}_twin")[: 2 if twin else 1]:
             self.inbox.drop(f"companies_{copy}.csv", data, age=self._age)
 
+    def abort_from(self, min_rows: int) -> None:
+        """Abort the runs that reject over half of at least this many rows."""
+        abort = AbortPolicy(min_rows=min_rows)
+        self.flow = self.flow.model_copy(update={"abort": abort})
+
     def run(self, mode: WriteMode = "apply") -> RunSummary:
         return run_flow(
-            FLOW_OF_FILES,
+            self.flow,
             self.mapping,
             self._source(LocalFileTransport(self.inbox.root)),
             self.target,
@@ -115,7 +134,7 @@ class World:
         self, mode: WriteMode = "apply", transport: LocalFileTransport | None = None
     ) -> ReplayResult:
         return replay_flow(
-            FLOW_OF_FILES,
+            self.flow,
             self.mapping,
             self._source(transport or LocalFileTransport(self.inbox.root)),
             self.target,

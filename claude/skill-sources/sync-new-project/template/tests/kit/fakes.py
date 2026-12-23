@@ -81,6 +81,9 @@ class FakeSource:
     def replay_batch(self, refs: Sequence[str]) -> list[str]:
         return list(refs)
 
+    def start_writing(self) -> None:
+        """Do nothing: every item is current."""
+
     def commit(self, *, success: bool) -> None:
         self.commits.append(success)
 

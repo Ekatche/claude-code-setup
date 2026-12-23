@@ -1,10 +1,12 @@
 """The guarantee of a replay, checked after every step of random but reproducible sequences."""
 
 import random
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
 
+from kit.errors import RunAborted, TransportError
 from tests.kit.replay_world import NO_VALUE, NUMBERS_ONLY, UPPER, SpyTransport, World
 from tests.kit.test_adapters import MAPPING
 
@@ -17,6 +19,7 @@ STEPS_OF_A_SEQUENCE = (
     *("replay",) * 5,
     *("drop", "run", "dry_run", "dry_replay", "race"),
     *("refuse", "accept", "accept", "mapping", "mapping", "encoding"),
+    *("outage", "outage", "replace_and_run"),
 )
 
 
@@ -28,7 +31,9 @@ class Sequence:
         self.random = random.Random(seed)
         self.exports: list[list[str]] = []  # codes of each export, in the order of its lines
         self.held: dict[str | None, str | None] = {}
-        self.history: list[str] = []
+        # Half of the sequences reach the abort ratio with the three rows of an export.
+        self.history: list[str] = [f"min_rows={(min_rows := self.random.choice([2, 20]))}"]
+        world.abort_from(min_rows)
 
     def step(self) -> None:
         name = self.random.choice(STEPS_OF_A_SEQUENCE)
@@ -45,13 +50,35 @@ class Sequence:
 
     def drop_and_run(self) -> None:
         self.drop()
-        self.world.run()
+        self.run()
+
+    def replace_and_run(self) -> None:
+        """Lose the newest waiting export: the next one takes its place, as a fixed name does."""
+        waiting = self.world.inbox.files("incoming")
+        if waiting:
+            newest = max(name[10:12] for name in waiting)
+            for name in waiting:
+                if name[10:12] == newest:
+                    (self.world.inbox.root / "incoming" / name).unlink()
+            self.exports[int(newest) - 1] = []
+        self.drop_and_run()
 
     def run(self) -> None:
-        self.world.run()
+        with suppress(RunAborted):
+            self.world.run()
+
+    def outage(self) -> None:
+        """The target fails partway through a run or a replay."""
+        self.world.target.fails_after = self.random.randrange(3)
+        action = self.random.choice([self.run, self.replay])
+        self.history[-1] += f" {action.__name__} after {self.world.target.fails_after}"
+        with suppress(TransportError):
+            action()
+        self.world.target.fails_after = None
 
     def dry_run(self) -> None:
-        self.world.run("dry_run")
+        with suppress(RunAborted):
+            self.world.run("dry_run")
 
     def replay(self) -> None:
         self.world.replay()
@@ -62,7 +89,7 @@ class Sequence:
     def race(self) -> None:
         """A normal run starts while the replay reads its first file."""
         root = self.world.inbox.root
-        self.world.replay(transport=SpyTransport(root, on_first_read=self.world.run))
+        self.world.replay(transport=SpyTransport(root, on_first_read=self.run))
 
     def refuse(self) -> None:
         keys = [*CODES, "A1", "B1"]
@@ -92,7 +119,7 @@ class Sequence:
 
     def _accounted_for(self, code: str, export: int) -> bool:
         value = f"{export:02}"
-        if value in (self.held.get(code), self.held.get(code.upper())):
+        if any((self.held.get(key) or "") >= value for key in (code, code.upper())):
             return True
         waiting = self.world.inbox.files("incoming")
         if any(name.startswith(f"companies_{value}") for name in waiting):
@@ -109,7 +136,7 @@ class Sequence:
         for _ in range(2 * STEPS):
             letters = self.world.letters()
             waiting = self.world.inbox.files("incoming")
-            self.world.run()
+            self.run()
             self.check()
             self.world.replay()
             self.check()

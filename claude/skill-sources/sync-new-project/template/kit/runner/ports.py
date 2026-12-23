@@ -83,6 +83,14 @@ class RecordSource(Protocol):
         """
         ...
 
+    def start_writing(self) -> None:
+        """Note, before the first write of an applied run, that the target may change.
+
+        From then on a replay treats what was read as newer than what came before it, whether
+        or not the run ends well. It is not processed yet: `commit` tells.
+        """
+        ...
+
     def commit(self, *, success: bool) -> None:
         """Close what the last `read` or `read_refs` opened, by the outcome of the run."""
         ...

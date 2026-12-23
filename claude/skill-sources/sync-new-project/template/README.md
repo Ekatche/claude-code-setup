@@ -64,21 +64,23 @@ gives records is read with its own dead letters only, and closes them: those of 
 other files wait for the next replay. From then on it counts as processed, like a file taken by
 a normal run. A file still in the inbox is left to the next run.
 When the same content was processed since, its dead letter is only closed. When another file of
-the flow was processed since, nothing is written and the letter shows `newer_file_processed`:
-if the old values are wanted anyway, drop the file into the inbox again, let a run process it,
-then replay to close the letter.
+the flow was processed since, nothing is written and the letter shows `newer_file_processed`.
+A file counts from its first write on: when its run fails afterwards, it stays in the inbox for
+the next run, and the values it wrote are protected even if it never runs again. If the old
+values are wanted anyway, drop the file into the inbox again, let a run process it, then replay
+to close the letter.
 
 Dropping an old refused file again writes its old values. Dropping the newer file again
 afterwards does not restore them: once a run or a replay has processed a content, it is never
 read again, so only an export with different content does. To dismiss a refused file instead,
 move every archived copy of it out of `failed/`, then `replay <flow> --apply` closes its letter
-as expired.
+as expired. Dismiss the oldest file first: the archives of newer ones protect the target from it.
 
 **Refused rows.** The same command reads again the rows refused one by one. Of several dead
 letters with one key, only the newest is replayed, and a key written from a newer file closes
 the older ones. A row refused before its key was known, or whose key changes with a correction
 of the mapping, has no such protection: it is replayed only while no newer file of the flow was
-processed since its own. Otherwise nothing is written and its letter stays, with
+processed, even in part, since its own. Otherwise nothing is written and its letter stays, with
 `newer_file_processed`: the row is recovered by an export that holds it again. The rows of a
 file that was never processed wait for that file.
 

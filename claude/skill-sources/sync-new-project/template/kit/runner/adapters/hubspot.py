@@ -158,6 +158,9 @@ class HubSpotSource:
         """See `RecordSource.replay_batch`: records are independent, all are read."""
         return list(refs)
 
+    def start_writing(self) -> None:
+        """Do nothing: a record is always read with its current values."""
+
     def commit(self, *, success: bool) -> None:
         """Do nothing: a search opens nothing."""
 
