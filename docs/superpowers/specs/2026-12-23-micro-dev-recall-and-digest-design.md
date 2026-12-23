@@ -1,7 +1,8 @@
 # micro-dev: outcome cards, recall and monthly digest — design
 
-Status: written 2026-12-23, reviewed by three independent readers, waiting
-for the user's approval. One question is open (section 7).
+Status: approved by the user on 2026-12-23, after a review by three
+independent readers. Plan:
+`docs/superpowers/plans/2026-12-23-micro-dev-recall-and-digest.md`.
 
 ## Intent
 
@@ -159,7 +160,7 @@ do.
   # 2026-09
 
   Full plans are in git history. To read one:
-  git log --diff-filter=D -1 --format=%H -- docs/micro/archive/2026-09/<slug>/PLAN.md
+  git log --diff-filter=D -1 --format=%H -- ':/docs/micro/archive/2026-09/<slug>/PLAN.md'
   git show <that commit>^:docs/micro/archive/2026-09/<slug>/PLAN.md
 
   ## 20260905-fix-currency-format
@@ -172,9 +173,10 @@ do.
   - 2026-09-12 [x] 09:42 fix-typo-readme — Fix the install command (`README.md`)
   ```
 
-  The recovery lines use the path from the repository root. They look the
-  plan up by its path, not by a commit id, so they survive a rebase or a
-  squash. Every non-empty line of a daily log is carried as it is, with
+  The recovery lines use the path from the repository root; the `:/` in
+  front of the first one makes it work from any folder of the repository.
+  They look the plan up by its path, not by a commit id, so they survive a
+  rebase or a squash. Every non-empty line of a daily log is carried as it is, with
   the date of its file in front.
 - Only after the digest is in place does it delete the folders and logs it
   covers. An empty month folder is removed.
@@ -277,27 +279,28 @@ says to add the entry by hand on a machine already installed.
   `T/` are expanded to real paths; `docs/micro/INDEX.md` is left out of
   `files`.
 
-### 7. Plans without a card — open question for the user
+### 7. Plans without a card
 
 The skills, the rule and the hook are global, but section 6 covers this
 repository only. A read-only scan found 13 other projects on this machine
 with a `docs/micro` folder: 148 plans, none with a card, and 11
 `INDEX.md` files that nothing will read or write any more.
 
-Proposed, pending the user's answer:
+Decided by the user on 2026-12-23 (reduced card, written automatically):
 
 - recall, for a plan with no card, takes its files from the backticked
   paths of the `Files touched` block and its words from the slug, `task`
-  and `description`. It shows slug, status, path and `task`.
+  and `description`. It shows slug, status, path, `task` and the files
+  found.
 - compact, for a `done` plan with no card, writes a reduced card (`task`
   and the files found) instead of refusing. Nothing is lost compared with
   today's index line, and the full plan stays in git history.
 - The micro-dev skill says that an `INDEX.md` found in a project is no
   longer used and can be removed with the user's agreement.
 
-The two other answers: ignore old plans in other projects (they stay as
-folders for ever and are found by words only), or write their cards by
-hand project by project (a model reads each of the 148 plans).
+Not chosen: ignoring old plans in other projects (they would stay as
+folders for ever, found by words only), and writing their cards by hand
+project by project (a model would read each of the 148 plans).
 
 ### 8. What stays the same
 
