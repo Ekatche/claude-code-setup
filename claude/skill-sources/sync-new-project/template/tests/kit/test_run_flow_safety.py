@@ -183,3 +183,40 @@ def test_an_aborted_run_reports_its_reasons(capsys: pytest.CaptureFixture[str]) 
         )
 
     assert rejected_by_reason(capsys.readouterr().out) == {"bad_line": 2}
+
+
+class NoIdTarget(FakeTarget):
+    """`FakeTarget` that creates records without telling their id."""
+
+    def _outcome(self, record: MappedRecord) -> WriteOutcome:
+        return WriteOutcome(record.key, None, True, None)
+
+
+def test_a_record_created_without_id_is_not_created_again_once_edited() -> None:
+    source, target = FakeSource(new_records(1)), NoIdTarget()
+    state = InMemoryStateStore(Clock())
+    run_flow(FLOW, CREATING, source, target, state, write_mode="apply", now=NOW)
+    source.items = [item("", "new#0", company_name="Edited")]
+
+    again = run_flow(FLOW, CREATING, source, target, state, write_mode="apply", now=NOW)
+
+    assert len(target.writes) == 1 and again.skipped_unchanged == 1
+    assert [letter.reason for letter in state.list_dead_letters(FLOW.id)] == ["missing_target_id"]
+
+
+def test_run_flow_refuses_a_start_in_the_future() -> None:
+    source, state = FakeSource([]), InMemoryStateStore(Clock())
+
+    with pytest.raises(ValueError, match="future"):
+        run_flow(
+            FLOW,
+            MAPPING,
+            source,
+            FakeTarget(),
+            state,
+            write_mode="apply",
+            now=NOW,
+            since_override=NOW + timedelta(seconds=1),
+        )
+
+    assert source.reads == [] and state.get_cursor(FLOW.id) is None

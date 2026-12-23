@@ -7,7 +7,8 @@ import pytest
 from kit.contracts.models import MappingFile
 from kit.runner.adapters import CsvFileSource
 from kit.runner.ports import RejectedItem
-from kit.runner.replay import replay_flow
+from kit.runner.replay import ReplayResult, replay_flow
+from kit.runner.run import run_flow
 from kit.transports.local import LocalFileTransport
 from tests.kit.fakes import FLOW as RUNNER_FLOW
 from tests.kit.fakes import FakeTarget
@@ -93,3 +94,97 @@ def test_a_replay_of_a_whole_file_is_not_aborted_by_its_bad_rows(inbox: Inbox) -
     )
 
     assert (result.summary.rejected, result.replayed, result.pending) == (2, 1, 2)
+
+
+FLOW_OF_FILES = RUNNER_FLOW.model_copy(update={"id": FLOW})
+OLD = b"code;name\nC1;Old \xe9\nC2;Old\n"
+NEW = b"code;name\nC1;New\nC2;New\n"
+
+
+def run(inbox: Inbox, source: CsvFileSource, target: FakeTarget) -> None:
+    run_flow(
+        FLOW_OF_FILES,
+        MAPPING,
+        source,
+        target,
+        inbox.state,
+        write_mode="apply",
+        now=datetime.now(UTC),
+    )
+
+
+def replay(inbox: Inbox, target: FakeTarget) -> ReplayResult:
+    return replay_flow(
+        FLOW_OF_FILES,
+        MAPPING,
+        fixed(inbox),
+        target,
+        inbox.state,
+        write_mode="apply",
+        now=datetime.now(UTC),
+    )
+
+
+def names(target: FakeTarget) -> list[str | None]:
+    return [record.values["name"] for batch in target.writes for record in batch]
+
+
+def letters(inbox: Inbox) -> list[str]:
+    return [letter.reason for letter in inbox.state.list_dead_letters(FLOW)]
+
+
+def test_a_replay_never_writes_a_refused_file_over_a_newer_one(inbox: Inbox) -> None:
+    target = FakeTarget()
+    inbox.drop("companies_1.csv", OLD, age=7200)
+    run(inbox, inbox.source, target)
+    inbox.drop("companies_2.csv", NEW)
+    run(inbox, fixed(inbox), target)
+
+    result = replay(inbox, target)
+
+    assert names(target) == ["New", "New"]
+    assert (result.summary.status, result.replayed, result.pending) == ("partial", 0, 1)
+    assert letters(inbox) == ["newer_file_processed"]
+
+    inbox.drop("companies_1_again.csv", OLD)  # on purpose: the operator wants its values
+    run(inbox, fixed(inbox), target)
+    closing = replay(inbox, target)
+
+    assert names(target)[2:] == ["Old é", "Old"]
+    assert (closing.summary.written, closing.replayed, closing.pending) == (0, 1, 0)
+
+
+def test_a_refused_file_processed_since_is_closed_without_being_written_again(
+    inbox: Inbox,
+) -> None:
+    target = FakeTarget()
+    inbox.drop("companies_1.csv", OLD, age=7200)
+    run(inbox, inbox.source, target)
+    inbox.drop("companies_1.csv", OLD, age=7200)
+    run(inbox, fixed(inbox), target)
+    inbox.drop("companies_2.csv", NEW)
+    run(inbox, fixed(inbox), target)
+
+    result = replay(inbox, target)
+
+    assert names(target) == ["Old é", "Old", "New", "New"]
+    assert (result.summary.status, result.summary.written) == ("success", 0)
+    assert (result.replayed, result.pending) == (1, 0)
+
+
+def test_replay_reads_one_refused_file_at_a_time_oldest_first(inbox: Inbox) -> None:
+    target = FakeTarget()
+    for name, data, age in (("day1", OLD, 7200), ("day2", NEW + b"C3;\xe9\n", 3600)):
+        inbox.drop(f"companies_{name}.csv", data, age=age)
+        run(inbox, inbox.source, target)
+
+    first = replay(inbox, target)
+
+    assert names(target) == ["Old é", "Old"]
+    assert (first.replayed, first.pending) == (1, 1)
+    assert letters(inbox) == ["undecodable_file"]
+
+    second = replay(inbox, target)
+
+    assert names(target)[2:] == ["New", "New", "é"]
+    assert (second.replayed, second.pending) == (1, 0)

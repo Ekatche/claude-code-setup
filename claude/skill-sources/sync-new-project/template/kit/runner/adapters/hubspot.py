@@ -154,6 +154,10 @@ class HubSpotSource:
             row = found.get(hubspot_id)
             yield RejectedItem(ref, "source_gone") if row is None else SourceItem(ref, row)
 
+    def replay_batch(self, refs: Sequence[str]) -> list[str]:
+        """See `RecordSource.replay_batch`: records are independent, all are read."""
+        return list(refs)
+
     def commit(self, *, success: bool) -> None:
         """Do nothing: a search opens nothing."""
 

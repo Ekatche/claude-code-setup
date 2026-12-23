@@ -69,6 +69,10 @@ class RecordSource(Protocol):
         """
         ...
 
+    def replay_batch(self, refs: Sequence[str]) -> list[str]:
+        """Give the refs one replay run may read together; the others wait for the next."""
+        ...
+
     def commit(self, *, success: bool) -> None:
         """Close what the last `read` opened, according to the outcome of the run."""
         ...

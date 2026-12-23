@@ -17,7 +17,7 @@ from kit.runner.report import report_run, report_window_capped, report_write_bac
 from kit.runner.window import ReadWindow, read_window, reads_by_time
 from kit.runner.write_mode import WriteMode
 from kit.runner.writing import Pending, Run, batches, supersede, write_batch
-from kit.state.port import RunStatus, RunSummary, StateStore, require_utc
+from kit.state.port import UNKNOWN_ID, RunStatus, RunSummary, StateStore, require_utc
 
 LEASE_SECONDS = 3600
 BATCH_SIZE = 100
@@ -204,7 +204,7 @@ def _screen(
     pending: list[Pending] = []
     rejections: list[_Rejection] = []
     seen: set[str] = set()
-    awaiting = run.state.pending_write_backs(run.flow.id)
+    awaiting = _awaiting_id(run)
     streak = longest = 0
     for item in items:
         run.tally.read += 1
@@ -215,7 +215,7 @@ def _screen(
             longest = max(longest, streak)
             continue
         streak = 0
-        if result.record.key is None and result.ref in awaiting:  # created, id not stored yet
+        if result.record.key is None and result.ref in awaiting:  # created, id not in the source
             report_write_back_pending(run.flow.id, result.ref)
             run.tally.skipped += 1
         elif run.state.last_hash(run.scope, result.identity) == result.digest:
@@ -232,6 +232,13 @@ def _screen(
         raise RunAborted("reject_ratio")
     _store(run, rejections, replay)
     return pending
+
+
+def _awaiting_id(run: Run) -> set[str]:
+    """Refs of created records whose id the source does not hold yet, stored or unknown."""
+    letters = run.state.list_dead_letters(run.flow.id)
+    unknown = {letter.source_ref for letter in letters if letter.reason == UNKNOWN_ID}
+    return unknown | set(run.state.pending_write_backs(run.flow.id))
 
 
 def _store(run: Run, rejections: list[_Rejection], replay: Replay | None) -> None:

@@ -5,6 +5,7 @@ that root: anything that could point elsewhere is refused.
 """
 
 import builtins
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -20,6 +21,7 @@ _CHUNK_BYTES = 1024 * 1024
 _PARTIAL_SUFFIXES = (".tmp", ".part")
 
 ArchiveFolder = Literal["processed", "failed"]
+_ARCHIVED = re.compile(r"(?:processed|failed)/(\d{8}T\d{6}Z)_")  # see `archive_name`
 
 _logger = get_logger(__name__)
 
@@ -142,6 +144,20 @@ def ready_files(
 def archive_name(name: str) -> str:
     """Prefix a name with the current UTC time."""
     return f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}_{name}"
+
+
+def processed_since(transport: FileTransport, name: str, file_glob: str) -> bool:
+    """Tell whether a file matching the glob was processed since `name` was archived.
+
+    Archive times have a one-second resolution: the same second counts as since. A `name`
+    that is not an archive has no archive time, and nothing is since it.
+    """
+    archived = _ARCHIVED.match(name)
+    if archived is None:
+        return False
+    others = transport.list(f"processed/*Z_{file_glob}")
+    stamps = (_ARCHIVED.match(other.name) for other in others)
+    return any(stamp is not None and stamp[1] >= archived[1] for stamp in stamps)
 
 
 def check_size(size: int) -> None:

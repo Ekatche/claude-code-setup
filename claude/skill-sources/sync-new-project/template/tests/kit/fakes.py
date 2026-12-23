@@ -78,6 +78,9 @@ class FakeSource:
     def read_refs(self, refs: Sequence[str]) -> Iterator[SourceItem | RejectedItem]:
         yield from (entry for entry in self.items if entry.ref in refs)
 
+    def replay_batch(self, refs: Sequence[str]) -> list[str]:
+        return list(refs)
+
     def commit(self, *, success: bool) -> None:
         self.commits.append(success)
 

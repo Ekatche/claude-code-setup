@@ -55,11 +55,13 @@ def read_window(
         The window to read.
 
     Raises:
-        ValueError: `since_override` is naive.
+        ValueError: `since_override` is naive, or later than `now`.
     """
     longest = timedelta(seconds=window.max_seconds)
     if since_override is not None:
         since = require_utc(since_override)
+        if since > now:  # nothing would be read, yet the run could set the cursor
+            raise ValueError("since_override is in the future")
         return ReadWindow(since, now, moves_cursor=cursor is None or since <= cursor)
     if cursor is None:
         return ReadWindow(now - longest if by_time else None, now)

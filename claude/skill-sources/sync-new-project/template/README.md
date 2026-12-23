@@ -57,6 +57,14 @@ docker compose --env-file .env -f docker/compose.yaml \
 A `--since` in the future is refused. One later than the stored cursor runs but leaves the
 cursor where it is, so that no record is skipped.
 
+**Refused files.** `python -m kit replay <flow> --apply` reads again a file that was refused as
+a whole, from its archive, once the cause is fixed: one such file per replay run, oldest first.
+While the oldest one keeps its dead letter, the newer refused files wait for theirs.
+When the same content was processed since, its dead letter is only closed. When another file of
+the flow was processed since, nothing is written and the letter shows `newer_file_processed`:
+if the old values are wanted anyway, drop the file into the inbox again, let a run process it,
+then replay to close the letter.
+
 `make down` stops both stacks and keeps their volumes. They are two Compose projects,
 `client-sync` and `client-sync-dev`, so they never share data.
 

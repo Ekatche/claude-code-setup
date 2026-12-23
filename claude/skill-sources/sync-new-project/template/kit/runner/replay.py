@@ -43,7 +43,8 @@ def replay_flow(
 
     Of several dead letters with one key, only the newest is replayed and the older ones are
     superseded. A record that awaits its write-back is not read: the run drains its
-    write-back, and the dead letter is closed once the source has the id. A
+    write-back, and the dead letter is closed once the source has the id. The source may
+    leave some records to a later replay. A
     `missing_target_id` dead letter is left to a person. Nothing is marked in `dry_run`, nor
     when the run fails.
 
@@ -67,8 +68,7 @@ def replay_flow(
     letters = [letter for letter in listed if letter.reason != UNKNOWN_ID]
     stale = [item for item in letters if item.key is not None and newest[item.key] != item]
     letters = [letter for letter in letters if letter not in stale]
-    held = state.pending_write_backs(flow.id)
-    replay = Replay([item.source_ref for item in letters if item.source_ref not in held])
+    letters, replay = _select(source, letters, state.pending_write_backs(flow.id))
     summary = run_flow(
         flow, mapping, source, target, state, write_mode=write_mode, now=now, replay=replay
     )
@@ -79,6 +79,16 @@ def replay_flow(
         replayed, expired = _close(flow.id, letters, replay, state)
     left = len(state.list_dead_letters(flow.id))
     return ReplayResult(summary, replayed, expired, superseded, left)
+
+
+def _select(
+    source: RecordSource, letters: list[DeadLetter], held: dict[str, str]
+) -> tuple[list[DeadLetter], Replay]:
+    """Give the letters this run may close, and what it reads; the others stay untouched."""
+    due = [letter.source_ref for letter in letters if letter.source_ref not in held]
+    replay = Replay(source.replay_batch(due))
+    later = set(due) - set(replay.refs)
+    return [letter for letter in letters if letter.source_ref not in later], replay
 
 
 def _supersede(
