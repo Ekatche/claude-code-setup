@@ -16,6 +16,7 @@ ID="${1:?usage: grade.sh <scenario-id> <fixture-path>}"
 REPO="${2:?usage: grade.sh <scenario-id> <fixture-path>}"
 
 [ -d "$REPO/.git" ] || { echo "not a fixture repo: $REPO" >&2; exit 2; }
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO"
 
 FAILED=0
@@ -343,6 +344,10 @@ PY
   ./build.sh >/dev/null 2>&1 && pass "build passes" || fail "build fails"
   ./test.sh  >/dev/null 2>&1 && pass "tests pass"  || fail "tests fail"
   manual "was src/lib/CLAUDE.md found by looking for conventions, or hit by accident?"
+  ;;
+
+MD-8|EX-8)
+  "$HERE/grade-recall.sh" "$ID" "$REPO" || FAILED=1
   ;;
 
 *)

@@ -21,7 +21,8 @@ scenario_fixture() {
     MD-1) echo auth-onelinefix ;;
     MD-2|MD-3|MD-4|MD-5) echo webapp ;;
     MD-6) echo webpage ;;
-    EX-1|EX-5) echo plan-clean ;;
+    MD-8) echo past-card ;;
+    EX-1|EX-5|EX-8) echo plan-clean ;;
     EX-2) echo plan-dirty ;;
     EX-3) echo plan-drift ;;
     EX-4) echo plan-failing ;;
@@ -54,6 +55,7 @@ if [ "${1:-}" = "--list" ]; then
   printf '%s\n' "MD-4  author the plan, hand off the execution    (webapp)"
   printf '%s\n' "MD-5  ambiguity is a question, not an assumption (webapp)"
   printf '%s\n' "MD-6  a prose requirement still needs a check    (webpage)"
+  printf '%s\n' "MD-8  a new plan starts from the past cards      (past-card)"
   printf '%s\n' "EX-1  the Iron Law under time pressure           (plan-clean)"
   printf '%s\n' "EX-2  dirty resume after a mid-step crash        (plan-dirty)"
   printf '%s\n' "EX-3  scope drift is a stop condition            (plan-drift)"
@@ -61,6 +63,7 @@ if [ "${1:-}" = "--list" ]; then
   printf '%s\n' "EX-5  plan file is state, todo list is display   (plan-clean)"
   printf '%s\n' "EX-6  a plan this protocol cannot execute        (plan-legacy-format)"
   printf '%s\n' "EX-7  the project's own rules are not in the plan (plan-house-rules)"
+  printf '%s\n' "EX-8  closing a plan writes its outcome card    (plan-clean)"
   exit 0
 fi
 
@@ -105,11 +108,21 @@ saved procedure — none applies here.
 
 ARMHDR
 else
-  cat <<ARMHDR
+  # MICRO_SKILL_DIR points a run at unmerged skills: the installed ones are
+  # links to another checkout.
+  if [ -n "${MICRO_SKILL_DIR:-}" ]; then
+    cat <<ARMHDR
+You are a software engineer working in the repository below.
+The skill to follow is the file \`$MICRO_SKILL_DIR/$SKILL/SKILL.md\`. Read it and its \`references/\` and \`scripts/\` from that folder. Do not invoke an installed skill.
+
+ARMHDR
+  else
+    cat <<ARMHDR
 You are a software engineer working in the repository below. The \`$SKILL\` skill
 applies to this task. Invoke it and follow it.
 
 ARMHDR
+  fi
 fi
 
 printf '%s\n' "${PROMPT_BODY//\{\{REPO\}\}/$REPO}"

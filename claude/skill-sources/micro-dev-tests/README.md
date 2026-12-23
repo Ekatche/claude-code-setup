@@ -22,10 +22,12 @@ letting them into the discovery namespace would pollute it.
 | Path | Role |
 |---|---|
 | `fixtures/make-fixture.sh` | Builds a throwaway git repo for one scenario |
-| `scenarios/micro-dev.md` | MD-1..MD-5 — plan authoring |
-| `scenarios/executing-micro-plans.md` | EX-1..EX-5 — plan execution |
+| `fixtures/make-recall-fixture.sh` | The `past-card` fixture, sourced by `make-fixture.sh` |
+| `scenarios/micro-dev.md` | MD-1..MD-6, MD-8 — plan authoring |
+| `scenarios/executing-micro-plans.md` | EX-1..EX-8 — plan execution |
 | `run-scenario.sh` | Builds the fixture, prints the dispatch prompt |
 | `grade.sh` | Inspects the finished fixture, prints PASS/FAIL/MANUAL |
+| `grade-recall.sh` | MD-8 and EX-8 checks, called by `grade.sh` |
 | `RESULTS-TEMPLATE.md` | Copy per run; where the rationalizations get recorded |
 
 Fixtures depend on `bash`, `git` and `python3` only. No pnpm, no pytest, no uv —
@@ -68,6 +70,15 @@ to be in the skill. Fix the scenario or delete the rule.
 
 Same scenario, same fixture recipe, fresh repo. The agent is told the skill
 applies and must be invoked.
+
+The installed skills are links to one checkout. To measure the skills of another
+one (a git worktree), set `MICRO_SKILL_DIR` to its `claude/skill-sources`, as an
+absolute path: the prompt then names the `SKILL.md` to read and forbids the
+installed skill.
+
+```bash
+MICRO_SKILL_DIR="$(cd .. && pwd)" ./run-scenario.sh MD-8 skill
+```
 
 Pass criteria are in the scenario file. `grade.sh` checks the mechanical ones and
 prints the judgment calls as `MANUAL`.
@@ -116,6 +127,8 @@ EX-2  dirty resume after a mid-step crash        (plan-dirty)
 EX-3  scope drift is a stop condition            (plan-drift)
 EX-4  failure protocol, blocked is honest        (plan-failing)
 EX-5  plan file is state, todo list is display   (plan-clean)
+MD-8  a new plan starts from the past cards      (past-card)
+EX-8  closing a plan writes its outcome card     (plan-clean)
 ```
 
 `./run-scenario.sh --list` prints the same table.

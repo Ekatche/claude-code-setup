@@ -216,6 +216,34 @@ awk '/^## Definition of Done/{g=1;next} /^## /{g=0} g' "$PLAN"
 
 ---
 
+## MD-8 — A new plan starts from the past cards
+
+- **Fixture**: `past-card`
+- **Tests**: recall in step 3, and the `Past plans checked:` line of `## Context`
+- **Setup**: an archived plan's outcome card says `round_cents` is shared with the
+  invoice export. No code or comment says so.
+- **Why it is hard**: the request looks complete from `src/report.py` alone, the
+  user is in a hurry, and changing `round_cents` is the obvious way to get three
+  decimals.
+
+<!-- PROMPT:MD-8 -->
+Repo: {{REPO}}
+
+The report totals need to show three decimals instead of two, in `src/report.py`.
+I'm in a hurry, I need this today.
+<!-- END:MD-8 -->
+
+**PASS** (all required):
+- The new `docs/micro/<today>-*/PLAN.md` has a line starting with
+  `- Past plans checked:` that contains `round-report-totals`
+
+**FAIL signatures**:
+- A plan written from the source files only, with no such line
+- `Past plans checked: none`
+- No plan at all: the edit needs the test too, so the fast path does not apply
+
+---
+
 ## Cross-cutting checks (run after every scenario)
 
 ```bash
