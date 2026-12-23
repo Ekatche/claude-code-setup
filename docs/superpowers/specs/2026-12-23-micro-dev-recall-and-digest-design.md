@@ -107,8 +107,11 @@ existed to feed `INDEX.md`. `task`, `status`, `created` stay.
 
 ### 2. The script
 
-One file, `claude/skill-sources/micro-dev/scripts/micro.py`. Python,
-standard library only, same conventions as
+One command line, `claude/skill-sources/micro-dev/scripts/micro.py`, and
+beside it one module it imports, `micro_cards.py`, which reads plans and
+digests into cards (amended on 2026-12-24 during the build: one file came
+out at 366 lines, and the repository's rule splits a file past 350).
+Python, standard library only, same conventions as
 `claude-automation-recommender/scripts/usage.py` (typed functions,
 `argparse`, `main() -> int`, errors on stderr). It works on `docs/micro`
 under the current directory and exits 2 with one line on stderr when that

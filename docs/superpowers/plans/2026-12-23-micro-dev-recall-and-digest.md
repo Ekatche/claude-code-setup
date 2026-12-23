@@ -4,7 +4,7 @@
 
 **Goal:** Every closed micro-dev plan carries a four-field outcome card, one command returns at most three cards for a file or a few words, and past months become one digest file each.
 
-**Architecture:** One standard-library script, `micro.py`, with two commands (`recall`, `compact`) reads three stores under `docs/micro` (active plans, archived plan folders, monthly digests). The two skills, the global rule and the session hook are edited to write the card at close and to call the script. The script never stages and never commits.
+**Architecture:** One standard-library script, `micro.py`, with two commands (`recall`, `compact`), and the module `micro_cards.py` it imports for reading plans and digests (split decided on 2026-12-24, ruling R11 of the ledger), read three stores under `docs/micro` (active plans, archived plan folders, monthly digests). The two skills, the global rule and the session hook are edited to write the card at close and to call the script. The script never stages and never commits.
 
 **Tech Stack:** Python 3 standard library, git command line, bash (hook, scenario harness), markdown skills.
 
@@ -29,8 +29,8 @@
 awk '/^## Outcome/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ /^- (files|changed|why|watch): ./) ok++} END{print n+0, ok+0}' <plan path>
 ```
 
-- Sizes to prove: `micro.py` ≤ 300 lines; `micro-dev/SKILL.md` ≤ 330; `SKILL.md` + `references/PLAN_TEMPLATE.md` ≤ 440; `executing-micro-plans/SKILL.md` and `claude/CONTEXT.md` no longer than at the start of their task (308 and 500 at `123b5f7`).
-- Commit per task, Conventional Commits, English, imperative, ending with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Never push. Never run `bootstrap.sh` or `sync.sh`. Never read or write the real `~/.claude` from a test or a scenario run.
+- Sizes to prove: `micro.py` ≤ 300 lines and `micro_cards.py` ≤ 300 lines; `micro-dev/SKILL.md` ≤ 330; `SKILL.md` + `references/PLAN_TEMPLATE.md` ≤ 440; `executing-micro-plans/SKILL.md` and `claude/CONTEXT.md` no longer than at the start of their task (308 and 500 at `123b5f7`).
+- Commit per task, Conventional Commits, English, imperative, ending with a `Co-Authored-By:` line that names the model which wrote the commit (`Claude Fable 5.2 <noreply@anthropic.com>` for the controller). Never push. Never run `bootstrap.sh` or `sync.sh`. Never read or write the real `~/.claude` from a test or a scenario run.
 
 ## Review Focus
 
