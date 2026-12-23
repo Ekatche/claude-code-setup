@@ -21,3 +21,5 @@ flows:
     operations: [create, update]
     # With a cron, "after" is a precondition of the scheduled tick, not a chain.
     after: [acme-companies-to-hubspot]
+    # Three days: the companies flow does not run from Friday evening to Monday morning.
+    after_max_age_seconds: 259200

@@ -431,3 +431,22 @@ def test_a_second_stop_signal_leaves_the_running_flow_its_clients(
 
     assert closed_during_write == [0]
     assert adapters.closed == 1
+
+
+def test_a_since_in_the_future_is_refused_and_runs_nothing(
+    adapters: Adapters, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", FLOW, "--apply", "--since", "2999-01-01T00:00:00+00:00"], APPLY) == 2
+
+    assert "in the future" in capsys.readouterr().err
+    assert adapters.from_source.reads == [] and adapters.closed == 0
+
+
+def test_a_first_applied_run_of_a_hubspot_flow_tells_how_to_start_it(
+    adapters: Adapters, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", DEALS, "--apply"], APPLY) == 1
+
+    error = capsys.readouterr().err
+    assert "cursor_missing" in error and "--since" in error
+    assert adapters.from_source.reads == []

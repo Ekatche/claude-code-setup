@@ -45,7 +45,13 @@ def build_state(settings: Settings) -> StateStore:
 
 
 def open_adapters(settings: Settings) -> "Adapters":
-    """Open what the flows of one process read from and write to; the caller closes it."""
+    """Open what the flows of one process read from and write to; the caller closes it.
+
+    Raises:
+        ContractError: The write mode is apply without a database to keep the state.
+    """
+    if settings.sync_write_mode == "apply" and settings.database_url is None:
+        raise ContractError(["DATABASE_URL is required when SYNC_WRITE_MODE is apply"])
     return Adapters(settings)
 
 

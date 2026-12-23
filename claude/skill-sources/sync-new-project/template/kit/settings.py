@@ -21,7 +21,7 @@ class Settings(BaseModel):
     sync_write_mode: WriteMode = "dry_run"
     hubspot_access_token: SecretStr | None = None
     hubspot_portal_id: int | None = None
-    hubspot_limit_per_10s: int = 100
+    hubspot_limit_per_10s: int = Field(default=100, ge=1)
     database_url: SecretStr | None = None
     file_transport: Literal["local", "sftp"] = "local"
     file_root: Path = Path("var/files")

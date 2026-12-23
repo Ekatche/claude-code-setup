@@ -170,7 +170,7 @@ class HubSpotSource:
         try:
             self._port.update(self._object, _record_id(ref), {self._write_back: target_id})
         except HubSpotError as error:
-            if error.category == "auth":
+            if error.category == "auth" or error.status == 408:  # a timeout is transient
                 raise
             raise RowRejected("write_back_refused", error.category) from None
 

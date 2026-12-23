@@ -53,3 +53,9 @@ def test_a_wrong_value_is_refused_without_being_repeated(name: str) -> None:
         Settings.from_env({name: "pasted-secret"})
 
     assert "pasted-secret" not in str(caught.value)
+
+
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_a_hubspot_limit_below_one_is_refused(value: str) -> None:
+    with pytest.raises(ValidationError, match="hubspot_limit_per_10s"):
+        Settings.from_env({"HUBSPOT_LIMIT_PER_10S": value})

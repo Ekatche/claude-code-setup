@@ -73,7 +73,7 @@ def test_a_failed_write_back_is_retried_and_nothing_is_created_twice() -> None:
 
     with pytest.raises(TransportError):
         run(source, target, state)
-    pending = {"new#1": "id-new-0", "new#2": "id-new-1"}
+    pending = {"new#1": "id-new-0"}  # the outage stops the run before the next creation
     assert state.pending_write_backs(FLOW.id) == pending
     with pytest.raises(TransportError):
         run(source, target, state)
@@ -86,8 +86,7 @@ def test_a_failed_write_back_is_retried_and_nothing_is_created_twice() -> None:
 
     assert state.pending_write_backs(FLOW.id) == {}
     assert source.write_backs == [("new#1", "id-new-0"), ("new#2", "id-new-1")]
-    assert keys_written(target)[:2] == [None, None]
-    assert None not in keys_written(target)[2:]
+    assert keys_written(target).count(None) == 2
     assert sorted(target.table) == ["id-new-0", "id-new-1"]
 
 

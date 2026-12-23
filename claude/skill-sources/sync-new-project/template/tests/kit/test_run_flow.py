@@ -212,7 +212,7 @@ def test_record_without_key_is_created_and_written_back_by_ref() -> None:
     again = run(source, target, state, mapping=mapping)
 
     assert summary.written == 2 and again.skipped_unchanged == 2
-    assert [record.key for record in target.writes[0]] == [None, None]
+    assert [[record.key for record in batch] for batch in target.writes] == [[None], [None]]
     assert "erp_customer_id" not in target.writes[0][0].values
     assert source.write_backs == [("new#1", "id-new-0"), ("new#2", "id-new-1")]
 

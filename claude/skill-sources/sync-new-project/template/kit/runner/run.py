@@ -2,20 +2,21 @@
 
 import hashlib
 import json
+import sys
 import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from kit.contracts.models import AbortPolicy, Flow, MappingFile, TargetValues
-from kit.errors import RowRejected, RunAborted
+from kit.errors import CursorMissing, RowRejected, RunAborted
 from kit.mapping.engine import apply_mapping
 from kit.runner import write_back
 from kit.runner.ports import RecordSource, RecordTarget, RejectedItem, SourceItem
 from kit.runner.report import report_run, report_window_capped, report_write_back_pending
-from kit.runner.window import ReadWindow, read_window
+from kit.runner.window import ReadWindow, read_window, reads_by_time
 from kit.runner.write_mode import WriteMode
-from kit.runner.writing import Pending, Run, supersede, write_batch
+from kit.runner.writing import Pending, Run, batches, supersede, write_batch
 from kit.state.port import RunStatus, RunSummary, StateStore, require_utc
 
 LEASE_SECONDS = 3600
@@ -76,11 +77,12 @@ def run_flow(
         The summary of the run; `failed` with zero counts when the flow is already locked.
 
     Raises:
+        CursorMissing: An applied run of a time window has neither cursor nor start.
         RunAborted: Too many rows were rejected, or the lock was lost.
         KitError: The source, the target or the state store failed as a whole.
     """
     if replay is not None:  # its rows were all rejected once: a high ratio is expected
-        never = AbortPolicy(reject_ratio=1, consecutive=len(replay.refs) + 1)
+        never = AbortPolicy(reject_ratio=1, consecutive=sys.maxsize)  # one ref can be a file
         flow = flow.model_copy(update={"abort": never})
     token = state.acquire_lock(flow.id, LEASE_SECONDS) if flow.lock else None
     run = Run(flow, mapping, source, target, state, write_mode, require_utc(now), token)
@@ -107,6 +109,7 @@ def _recorded(run: Run, since_override: datetime | None, replay: Replay | None) 
             report_run(
                 summary,
                 reason=error.reason if isinstance(error, RunAborted) else type(error).__name__,
+                rejected_by_reason=run.tally.reasons,
             )
         finally:
             if run.write_mode == "apply":
@@ -117,7 +120,7 @@ def _recorded(run: Run, since_override: datetime | None, replay: Replay | None) 
         run.state.record_run(summary)
     else:
         replay.failed.update(run.tally.failed)
-    report_run(summary, reason=reason)
+    report_run(summary, reason=reason, rejected_by_reason=run.tally.reasons)
     return summary
 
 
@@ -140,6 +143,8 @@ def _execute(
     run: Run, since_override: datetime | None, replay: Replay | None
 ) -> tuple[RunStatus, str | None]:
     """Read, then write; return the status and why it failed, if it did."""
+    if replay is None and since_override is None:
+        _require_cursor(run)
     if run.write_mode == "apply":
         run.tally.refuse(write_back.drain(run.flow.id, run.source, run.state))
     if replay is None:
@@ -153,15 +158,15 @@ def _execute(
         run.tally.written = len(pending)
         return _finished_status(run), None
     supersede(run, run.tally.unchanged)
-    for start in range(0, len(pending), BATCH_SIZE):
-        write_batch(run, pending[start : start + BATCH_SIZE])
+    for batch in batches(pending, BATCH_SIZE):
+        write_batch(run, batch)
         _renew(run)
     if _over_ratio(run):
         run.source.commit(success=False)
         return "failed", "reject_ratio"
     _renew(run)
     run.source.commit(success=True)
-    if window is not None:
+    if window is not None and window.moves_cursor:
         run.state.set_cursor(run.flow.id, window.until)
     return _finished_status(run), None
 
@@ -171,9 +176,22 @@ def _finished_status(run: Run) -> RunStatus:
     return "partial" if run.tally.rejected or run.tally.refused else "success"
 
 
+def _require_cursor(run: Run) -> None:
+    """Refuse to apply a time window nobody started: it would load the whole history.
+
+    Raises:
+        CursorMissing: The flow has no cursor yet.
+    """
+    if run.write_mode != "apply" or not reads_by_time(run.flow.source):
+        return
+    if run.state.get_cursor(run.flow.id) is None:
+        raise CursorMissing
+
+
 def _window(run: Run, since_override: datetime | None) -> ReadWindow:
     cursor = run.state.get_cursor(run.flow.id)
-    window = read_window(run.flow.window, cursor, run.now, since_override)
+    by_time = reads_by_time(run.flow.source)
+    window = read_window(run.flow.window, cursor, run.now, since_override, by_time=by_time)
     if window.capped:
         report_window_capped(run.flow.id, window.since, window.until)
     return window
@@ -207,6 +225,7 @@ def _screen(
         else:
             pending.append(result)
     run.tally.rejected = len(rejections)
+    run.tally.reasons.update(rejection.reason for rejection in rejections)
     if longest >= run.flow.abort.consecutive:
         raise RunAborted("consecutive_rejects")
     if _over_ratio(run):

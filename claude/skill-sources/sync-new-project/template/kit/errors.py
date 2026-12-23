@@ -102,6 +102,14 @@ class RunAborted(KitError):
         self.reason: str = reason
 
 
+class CursorMissing(RunAborted):
+    """An applied run of a time window has no point to start from."""
+
+    def __init__(self) -> None:
+        """Use the stable code `cursor_missing`."""
+        super().__init__("cursor_missing")
+
+
 def error_code(error: BaseException) -> str:
     """Name a failure without quoting anything that could hold a value or a secret."""
     if isinstance(error, RunAborted):

@@ -153,3 +153,21 @@ def test_an_outage_after_a_create_keeps_its_outcome() -> None:
     cause = raised.value.cause
     assert isinstance(cause, TransportError)
     assert cause.status == 503
+
+
+def test_a_create_whose_answer_cannot_be_decoded_is_not_sent_again() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        headers = {"Content-Encoding": "gzip"}
+        return httpx.Response(201, headers=headers, stream=httpx.ByteStream(b"not gzip"))
+
+    outcomes = target(handle).write([record(None)], BOTH)
+
+    assert outcomes == [WriteOutcome(None, None, True, None)]
+
+
+@pytest.mark.parametrize("key", [None, "A1"])
+def test_a_408_is_an_outage_not_a_refusal(key: str | None) -> None:
+    _, handler = answering(408)
+
+    with pytest.raises(TransportError):
+        target(handler).write([record(key)], BOTH)

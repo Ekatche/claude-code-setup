@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from kit.contracts.loader import load_flows, load_mapping, validate_project
 from kit.contracts.models import Flow, FlowsFile, MappingFile
-from kit.errors import ContractError, WriteNotAllowed, error_code
+from kit.errors import ContractError, CursorMissing, WriteNotAllowed, error_code
 from kit.observability.log import get_logger
 from kit.runner.ports import RecordSource, RecordTarget
 from kit.runner.replay import replay_flow
@@ -87,6 +87,13 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         for problem in error.problems:
             print(problem, file=sys.stderr)
         return _USAGE
+    except CursorMissing as error:
+        print(
+            f"failed: {error.reason}: no cursor yet; start this flow once with "
+            "`run <flow> --apply --since <ISO 8601 instant>`",
+            file=sys.stderr,
+        )
+        return _FAILED
     except WriteNotAllowed as error:
         print(error, file=sys.stderr)
         return _FAILED
@@ -118,6 +125,8 @@ def _instant(text: str) -> datetime:
         raise argparse.ArgumentTypeError("not an ISO 8601 date and time") from None
     if value.utcoffset() is None:
         raise argparse.ArgumentTypeError("a timezone offset is required")
+    if value > datetime.now(UTC):
+        raise argparse.ArgumentTypeError("the instant is in the future")
     return value
 
 

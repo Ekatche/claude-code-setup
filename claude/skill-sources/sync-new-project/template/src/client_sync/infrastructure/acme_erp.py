@@ -17,8 +17,8 @@ from kit.transports.rest import HttpJsonClient
 
 # What may stand in one segment of a path.
 _SEGMENT = re.compile(r"[A-Za-z0-9._~-]+")
-# A 4xx that is not about one record: the token or the rate limit.
-_OUTAGE_STATUSES = (401, 403, 429)
+# A 4xx that is not about one record: the token, a timeout or the rate limit.
+_OUTAGE_STATUSES = (401, 403, 408, 429)
 
 
 class _Created(BaseModel):

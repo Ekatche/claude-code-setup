@@ -17,7 +17,9 @@ from kit.hubspot.fake import FakeHubSpot
 from kit.hubspot.port import HubSpotRecord
 from kit.runner.adapters import CsvFileSource, HubSpotSource, HubSpotTarget
 from kit.runner.run import run_flow
+from kit.scheduler.plan import ready_to_run
 from kit.state.memory import InMemoryStateStore
+from kit.state.port import RunSummary
 from kit.transports.local import LocalFileTransport
 from kit.transports.rest import HttpJsonClient
 
@@ -82,6 +84,13 @@ def test_the_company_file_reaches_hubspot(tmp_path: Path) -> None:
     assert list((tmp_path / "incoming").iterdir()) == []
 
 
+def started_state(flow: Flow) -> InMemoryStateStore:
+    """A state whose cursor says the flow was started before the deal changed."""
+    state = InMemoryStateStore(lambda: datetime.now(UTC))
+    state.set_cursor(flow.id, datetime.now(UTC) - timedelta(days=1))
+    return state
+
+
 def test_a_new_deal_becomes_one_order(tmp_path: Path) -> None:
     flow, mapping = example("hubspot-deals-to-acme")
     requests: list[tuple[str, str]] = []
@@ -95,7 +104,7 @@ def test_a_new_deal_becomes_one_order(tmp_path: Path) -> None:
 
     fake = FakeHubSpot(ACCOUNT)
     fake.records["deals"] = {"1": deal()}
-    state = InMemoryStateStore(lambda: datetime.now(UTC))
+    state = started_state(flow)
     source = HubSpotSource(fake, mapping, expected_account=ACCOUNT)
     target = order_target(erp)
 
@@ -125,7 +134,7 @@ def test_an_unreadable_creation_is_not_sent_again() -> None:
 
     fake = FakeHubSpot(ACCOUNT)
     fake.records["deals"] = {"1": deal()}
-    state = InMemoryStateStore(lambda: datetime.now(UTC))
+    state = started_state(flow)
     source = HubSpotSource(fake, mapping, expected_account=ACCOUNT)
     target = order_target(erp)
 
@@ -168,3 +177,15 @@ def test_two_waiting_exports_end_with_the_newer_values(tmp_path: Path, count: in
     assert names == {f"NEW {n}" for n in range(count)}
     assert list((tmp_path / "incoming").iterdir()) == []
     assert len(list((tmp_path / "processed").iterdir())) == 2
+
+
+def test_the_deals_still_run_after_a_weekend_without_a_company_export() -> None:
+    flow, _ = example("hubspot-deals-to-acme")
+    friday_evening = datetime(2026, 1, 16, 17, 45, tzinfo=UTC)
+    state = InMemoryStateStore(lambda: friday_evening)
+    upstream = "acme-companies-to-hubspot"
+    state.record_run(
+        RunSummary(upstream, friday_evening, friday_evening, "success", 0, 0, 0, 0, False)
+    )
+
+    assert ready_to_run(flow, state, now=friday_evening + timedelta(days=2, hours=6))

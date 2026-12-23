@@ -29,8 +29,9 @@ Ports are published on `127.0.0.1` only. When one is taken, set `DEV_DB_PORT` (5
 `DEV_SFTP_PORT` (2222) or `DEV_ERP_PORT` (8080).
 
 **Deployment.** `make up` starts Postgres and the scheduler only, configured by `.env`: set
+`SYNC_ENV` to `sandbox` or `production` (the default, `dev`, accepts plain HTTP to the ERP),
 `POSTGRES_PASSWORD`, and a `DATABASE_URL` of the form
-`postgresql://sync:<password>@db:5432/sync`. The image holds `flows.yaml` and `mappings/`, so
+`postgresql://sync:<password>@db:5432/sync`. `SYNC_WRITE_MODE=apply` needs that `DATABASE_URL`. The image holds `flows.yaml` and `mappings/`, so
 rebuild it after changing them. With `FILE_TRANSPORT=sftp`, mount your `known_hosts` file into
 the scheduler and point `SFTP_KNOWN_HOSTS_PATH` to it.
 
@@ -43,6 +44,18 @@ docker compose --env-file .env -f docker/compose.yaml \
 docker compose --env-file .env -f docker/compose.yaml \
   cp companies_today.csv scheduler:/app/var/files/incoming/
 ```
+
+**First applied run.** A flow that reads HubSpot has no point to start from at first: it fails
+with `cursor_missing`, reading and writing nothing, until it is run once with the instant to
+start at. A dry run previews the last `window.max_seconds`.
+
+```
+docker compose --env-file .env -f docker/compose.yaml \
+  exec scheduler python -m kit run hubspot-deals-to-acme --apply --since 2026-01-01T00:00:00+00:00
+```
+
+A `--since` in the future is refused. One later than the stored cursor runs but leaves the
+cursor where it is, so that no record is skipped.
 
 `make down` stops both stacks and keeps their volumes. They are two Compose projects,
 `client-sync` and `client-sync-dev`, so they never share data.

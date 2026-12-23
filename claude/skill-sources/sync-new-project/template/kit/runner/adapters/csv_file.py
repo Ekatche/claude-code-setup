@@ -110,28 +110,37 @@ class CsvFileSource:
     def read_refs(self, refs: Sequence[str]) -> Iterator[SourceItem | RejectedItem]:
         """See `RecordSource.read_refs`.
 
-        A `:0` ref gives the current refusal of its file; once the file is readable it names
-        no record any more and gives `source_gone`.
+        A `:0` ref gives the current refusal of its file; once the file is readable it gives
+        every record of the file, each under its own ref.
         """
         wanted: dict[tuple[str, str], set[int]] = {}
         for ref in refs:
             if match := _REF.fullmatch(ref):
                 lines = wanted.setdefault((match["file"], match["digest"]), set())
                 lines.add(int(match["line"]))
-        found: dict[str, SourceItem | RejectedItem] = {}
+        found: dict[str, list[SourceItem | RejectedItem]] = {}
         for (file, digest), lines in wanted.items():
             found.update(self._lines(file, digest, lines))
+        given: set[str] = set()
         for ref in refs:
-            yield found.get(ref, RejectedItem(ref, "source_gone"))
+            for item in found.get(ref, [RejectedItem(ref, "source_gone")]):
+                if item.ref not in given:
+                    given.add(item.ref)
+                    yield item
 
     def commit(self, *, success: bool) -> None:
-        """Archive the files of the last read and remember them; a failed run keeps them."""
+        """Archive the files of the last read; a failed run keeps them.
+
+        Only a processed file is remembered: a refused one is read again once its cause is
+        fixed.
+        """
         if not success:
             return
         while self._taken:
             taken = self._taken[0]
             self._transport.move(taken.name, taken.folder)
-            self._state.remember_file(self._flow_id, taken.digest, taken.name)
+            if taken.folder == "processed":
+                self._state.remember_file(self._flow_id, taken.digest, taken.name)
             del self._taken[0]
 
     def write_back(self, ref: str, target_id: str) -> None:
@@ -150,14 +159,16 @@ class CsvFileSource:
         """
         data = self._transport.read(name)
         digest = hashlib.sha256(data).hexdigest()
-        repeated = chosen is not None and digest == chosen.digest
-        if repeated or self._state.seen_file(self._flow_id, digest):
+        if chosen is not None and digest == chosen.digest:  # a copy goes where its twin goes
+            self._taken.append(_Taken(name, _archive(chosen.refusal), digest))
+            return chosen
+        if self._state.seen_file(self._flow_id, digest):
             self._taken.append(_Taken(name, "processed", digest))
             return chosen
         if chosen is not None:
             return chosen
         refusal = self._refusal(data)
-        self._taken.append(_Taken(name, "processed" if refusal is None else "failed", digest))
+        self._taken.append(_Taken(name, _archive(refusal), digest))
         return _Chosen(name, data, digest, refusal)
 
     def _refuse_unread(self, file: RemoteFile) -> RejectedItem:
@@ -193,20 +204,25 @@ class CsvFileSource:
 
     def _lines(
         self, file: str, digest: str, lines: set[int]
-    ) -> dict[str, SourceItem | RejectedItem]:
-        """Give the items of the named lines of one file, by ref; none when it is gone."""
+    ) -> dict[str, list[SourceItem | RejectedItem]]:
+        """Give the items behind the named lines of one file, by ref; none when it is gone."""
         found = self._find(file, digest)
         if found is None:
             return {}
         data, refusal = found
         prefix = f"{file}@{digest}"
         if refusal is not None:
-            return {f"{prefix}:{line}": RejectedItem(f"{prefix}:{line}", refusal) for line in lines}
-        return {
+            refs = [f"{prefix}:{line}" for line in lines]
+            return {ref: [RejectedItem(ref, refusal)] for ref in refs}
+        items = {
             f"{prefix}:{row.line}": _item(f"{prefix}:{row.line}", row)
             for row in self._rows(data)
-            if row.line in lines
+            if 0 in lines or row.line in lines
         }
+        behind = {ref: [item] for ref, item in items.items()}
+        if 0 in lines:
+            behind[f"{prefix}:0"] = list(items.values())
+        return behind
 
     def _find(self, file: str, digest: str) -> tuple[bytes, str | None] | None:
         """Look for a file in the archives, where its name is prefixed, then in the inbox.
@@ -232,6 +248,10 @@ class CsvFileSource:
         if not hashlib.sha256(data).hexdigest().startswith(digest):
             return None
         return data, self._refusal(data)
+
+
+def _archive(refusal: str | None) -> ArchiveFolder:
+    return "processed" if refusal is None else "failed"
 
 
 def _unread_digest(file: str, size: int) -> str:

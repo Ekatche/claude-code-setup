@@ -1,7 +1,7 @@
 """Retry rules of the HTTP core, against an in-memory transport."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 
@@ -219,3 +219,37 @@ def test_logs_and_errors_carry_no_secret(capsys: pytest.CaptureFixture[str]) -> 
     assert {(line["method"], line["path"], line["status"]) for line in lines} == {
         ("POST", "/items", 429)
     }
+
+
+class DroppedBody(httpx.SyncByteStream):
+    def __iter__(self) -> Iterator[bytes]:
+        raise httpx.ReadError("body-secret")
+
+
+def undecodable() -> httpx.Response:
+    headers = {"Content-Encoding": "gzip"}
+    return httpx.Response(201, headers=headers, stream=httpx.ByteStream(b"body-secret"))
+
+
+def dropped() -> httpx.Response:
+    return httpx.Response(201, stream=DroppedBody())
+
+
+@pytest.mark.parametrize("answer", [undecodable, dropped])
+def test_an_unreadable_body_keeps_the_status_of_the_answer(
+    answer: Callable[[], httpx.Response],
+) -> None:
+    server = Server(answer())
+
+    with pytest.raises(TransportError, match="unreadable body") as raised:
+        server.send(idempotent=False)
+
+    assert raised.value.status == 201 and "body-secret" not in str(raised.value)
+    assert len(server.calls) == 1
+
+
+def test_an_unreadable_body_is_replayed_when_that_is_harmless() -> None:
+    server = Server(dropped(), httpx.Response(200))
+
+    assert server.send().status_code == 200
+    assert len(server.calls) == 2

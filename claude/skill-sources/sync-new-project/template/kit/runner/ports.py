@@ -64,7 +64,8 @@ class RecordSource(Protocol):
         """Read again the records behind dead-letter references, for a replay.
 
         A reference whose file or record no longer exists gives
-        `RejectedItem(ref, "source_gone")`.
+        `RejectedItem(ref, "source_gone")`. A reference to a whole file that can now be read
+        gives its records instead, under their own refs.
         """
         ...
 
@@ -77,7 +78,8 @@ class RecordSource(Protocol):
 
         Raises:
             RowRejected: `write_back_refused`, this one record is refused: a `HubSpotError`
-                other than `auth`, or for a REST source a 4xx other than 401, 403 and 429.
+                other than `auth` and 408, or for a REST source a 4xx other than 401, 403, 408
+                and 429.
             KitError: Anything else is an outage of the source and propagates.
         """
         ...

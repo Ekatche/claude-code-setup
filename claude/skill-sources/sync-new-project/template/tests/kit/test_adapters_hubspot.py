@@ -188,6 +188,11 @@ def write_back(errors: Sequence[Exception]) -> None:
         source.write_back("deals:7", "ERP-1")
 
 
+def test_a_408_during_write_back_is_an_outage() -> None:
+    with pytest.raises(HubSpotError):
+        write_back([HubSpotError(408, "http_408")])
+
+
 def test_a_refused_write_back_is_a_row_error() -> None:
     with pytest.raises(RowRejected) as raised:
         write_back([HubSpotError(400, "validation_error")])

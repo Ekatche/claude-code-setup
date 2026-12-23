@@ -1,7 +1,8 @@
 """State of one run, and the writing of its batches."""
 
 import time
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -35,12 +36,14 @@ class Tally:
     rejected: int = 0
     refused: int = 0  # dead letters of write-backs: not rows, so outside the abort ratio
     failed: list[str] = field(default_factory=list)  # refs sent to the dead letters
+    reasons: Counter[str] = field(default_factory=Counter)  # error code to rejections
     unchanged: dict[str, str] = field(default_factory=dict)  # key to the ref that confirms it
 
-    def refuse(self, refs: Sequence[str]) -> None:
+    def refuse(self, refusals: Sequence[write_back.Refusal]) -> None:
         """Count records whose write-back became a dead letter."""
-        self.refused += len(refs)
-        self.failed.extend(refs)
+        self.refused += len(refusals)
+        self.failed.extend(ref for ref, _ in refusals)
+        self.reasons.update(reason for _, reason in refusals)
 
 
 @dataclass(frozen=True)
@@ -68,6 +71,18 @@ class Run:
         return f"{self.mapping.object.hubspot}:{self.mapping.object.erp}:{self.source_side}"
 
 
+def batches(pending: Sequence[Pending], size: int) -> Iterator[list[Pending]]:
+    """Cut the records into writes: `size` updates at a time, then the creations one by one.
+
+    A creation is not safe to send again, so its id is stored before the next one is sent: a
+    killed run leaves at most one creation in doubt.
+    """
+    keyed = [entry for entry in pending if entry.record.key is not None]
+    for start in range(0, len(keyed), size):
+        yield keyed[start : start + size]
+    yield from ([entry] for entry in pending if entry.record.key is None)
+
+
 def write_batch(run: Run, batch: list[Pending]) -> None:
     """Write one batch, remember what succeeded and write the new ids back."""
     records = outgoing_records(run.target, [entry.record for entry in batch])
@@ -89,6 +104,7 @@ def _settle(run: Run, batch: list[Pending], outcomes: Sequence[WriteOutcome]) ->
         run.state.add_dead_letter(run.flow.id, entry.record.key, outcome.error, entry.ref)
         run.tally.rejected += 1
         run.tally.failed.append(entry.ref)
+        run.tally.reasons[outcome.error] += 1
     creations = _creations(run, done)
     # Ids, then hashes, then the source: no failure may lose an id or create a record twice.
     run.tally.refuse(write_back.save_due(run.flow.id, creations, run.state))

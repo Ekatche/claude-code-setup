@@ -16,6 +16,7 @@ from kit.state.memory import InMemoryStateStore
 from kit.state.postgres import PostgresStateStore
 from kit.transports.rest import HttpJsonClient
 
+from client_sync.entrypoints import composition
 from client_sync.entrypoints.composition import Adapters, build_state
 from client_sync.infrastructure.acme_erp import AcmeOrderTarget
 
@@ -137,3 +138,13 @@ def test_every_flow_shares_one_hubspot_client_closed_at_the_end(
     adapters.close()
 
     assert [type(client) for client in closed] == [HubSpotClient, HttpJsonClient]
+
+
+def test_apply_needs_a_database() -> None:
+    with pytest.raises(ContractError, match="DATABASE_URL"):
+        composition.open_adapters(settings(SYNC_WRITE_MODE="apply"))
+
+    composition.open_adapters(
+        settings(SYNC_WRITE_MODE="apply", DATABASE_URL="postgresql://localhost/sync")
+    )
+    composition.open_adapters(settings())

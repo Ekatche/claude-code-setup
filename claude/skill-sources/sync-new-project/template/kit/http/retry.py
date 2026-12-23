@@ -79,13 +79,17 @@ def send_with_retry(
     attempt = 1
     while True:
         response = _send_once(client, request)
+        complete = response is not None and _read_body(response)
         status = None if response is None else response.status_code
-        if response is not None and status != _TOO_MANY_REQUESTS and response.status_code < 500:
+        final = status is not None and status != _TOO_MANY_REQUESTS and status < _SERVER_ERRORS
+        if response is not None and complete and final:
             return response
         delay = _next_delay(response, policy, attempt, idempotent)
         if delay is None or attempt >= policy.max_attempts:
             _log(logging.ERROR, "http_failed", request, status, attempt)
             detail = "connection error" if status is None else f"status {status}"
+            if final:
+                detail += ", unreadable body"
             raise request_error(request, detail, status=status)
         _log(logging.WARNING, "http_retry", request, status, attempt)
         sleep(delay)
@@ -104,14 +108,25 @@ def _log(level: int, event: str, request: httpx.Request, status: int | None, att
 
 
 def _send_once(client: httpx.Client, request: httpx.Request) -> httpx.Response | None:
-    """Return the response, or None when the connection failed."""
+    """Return the response, its body not read yet, or None when the connection failed."""
     try:
-        return client.send(request, follow_redirects=False)
+        return client.send(request, stream=True, follow_redirects=False)
     except httpx.TransportError:
         return None
     except httpx.RequestError:
         # The library message may quote the exchange: it is not chained.
         raise request_error(request, "invalid response") from None
+
+
+def _read_body(response: httpx.Response) -> bool:
+    """Read the body; false when it cannot be, the status staying known."""
+    try:
+        response.read()
+    except httpx.RequestError:  # not chained: the message may quote the exchange
+        return False
+    finally:
+        response.close()
+    return True
 
 
 def _next_delay(
