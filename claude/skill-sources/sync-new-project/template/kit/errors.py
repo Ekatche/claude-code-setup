@@ -100,3 +100,12 @@ class RunAborted(KitError):
         """
         super().__init__(reason)
         self.reason: str = reason
+
+
+def error_code(error: BaseException) -> str:
+    """Name a failure without quoting anything that could hold a value or a secret."""
+    if isinstance(error, RunAborted):
+        return error.reason
+    if isinstance(error, ContractError | TransportError | HubSpotError):  # value-free messages
+        return str(error)
+    return type(error).__name__

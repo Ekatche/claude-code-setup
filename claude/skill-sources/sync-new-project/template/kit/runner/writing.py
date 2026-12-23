@@ -34,6 +34,12 @@ class Tally:
     skipped: int = 0
     rejected: int = 0
     refused: int = 0  # dead letters of write-backs: not rows, so outside the abort ratio
+    failed: list[str] = field(default_factory=list)  # refs sent to the dead letters
+
+    def refuse(self, refs: Sequence[str]) -> None:
+        """Count records whose write-back became a dead letter."""
+        self.refused += len(refs)
+        self.failed.extend(refs)
 
 
 @dataclass(frozen=True)
@@ -81,12 +87,13 @@ def _settle(run: Run, batch: list[Pending], outcomes: Sequence[WriteOutcome]) ->
             continue
         run.state.add_dead_letter(run.flow.id, entry.record.key, outcome.error, entry.ref)
         run.tally.rejected += 1
+        run.tally.failed.append(entry.ref)
     creations = _creations(run, done)
     # Ids, then hashes, then the source: no failure may lose an id or create a record twice.
-    run.tally.refused += write_back.save_due(run.flow.id, creations, run.state)
+    run.tally.refuse(write_back.save_due(run.flow.id, creations, run.state))
     run.state.save_hashes(run.scope, {entry.identity: entry.digest for entry, _ in done})
     run.tally.written += len(done)
-    run.tally.refused += write_back.deliver(run.flow.id, creations, run.source, run.state)
+    run.tally.refuse(write_back.deliver(run.flow.id, creations, run.source, run.state))
 
 
 def _creations(run: Run, done: list[tuple[Pending, WriteOutcome]]) -> list[write_back.Creation]:

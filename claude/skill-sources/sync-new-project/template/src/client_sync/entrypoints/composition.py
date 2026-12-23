@@ -1,5 +1,6 @@
 """Composition root: choose and build the adapters of each flow from the settings."""
 
+import threading
 from datetime import UTC, datetime
 
 from pydantic import SecretStr
@@ -42,68 +43,108 @@ def build_state(settings: Settings) -> StateStore:
     raise ContractError([f"DATABASE_URL is required when SYNC_ENV is {settings.sync_env}"])
 
 
-def build_source(
-    flow: Flow, mapping: MappingFile, settings: Settings, state: StateStore
-) -> RecordSource:
-    """Build the source of a flow.
+def open_adapters(settings: Settings) -> "Adapters":
+    """Open what the flows of one process read from and write to; the caller closes it."""
+    return Adapters(settings)
 
-    Args:
-        flow: Flow to run.
-        mapping: Mapping of the flow.
-        settings: Settings of the deployment; `FILE_TRANSPORT` chooses where files are.
-        state: Store that remembers the processed files.
 
-    Returns:
-        The source.
+class Adapters:
+    """Sources and targets of the flows, over HTTP clients built once and shared.
 
-    Raises:
-        ContractError: A variable is missing, or no adapter reads this source.
-        TransportError: A value cannot be used by its transport.
+    One HubSpot client means one rate limiter for every flow of the process.
     """
-    source = flow.source
-    if source.transport == "hubspot":
-        client, account = _hubspot(settings)
-        return HubSpotSource(client, mapping, expected_account=account)
-    if source.transport in ("local", "sftp") and source.format == "csv" and source.pattern:
-        return CsvFileSource(
-            _files(settings),
-            source,
-            state,
-            flow_id=flow.id,
-            mapping=mapping,
-            now=_now,
+
+    def __init__(self, settings: Settings) -> None:
+        """Keep the settings. No client is built yet."""
+        self._settings = settings
+        self._lock = threading.Lock()  # scheduled flows build their adapters from threads
+        self._hubspot_client: HubSpotClient | None = None
+        self._erp_client: HttpJsonClient | None = None
+
+    def source(self, flow: Flow, mapping: MappingFile, state: StateStore) -> RecordSource:
+        """Build the source of a flow.
+
+        Args:
+            flow: Flow to run.
+            mapping: Mapping of the flow.
+            state: Store that remembers the processed files.
+
+        Returns:
+            The source, for one run.
+
+        Raises:
+            ContractError: A variable is missing, or no adapter reads this source.
+            TransportError: A value cannot be used by its transport.
+        """
+        source = flow.source
+        if source.transport == "hubspot":
+            client, account = self._hubspot()
+            return HubSpotSource(client, mapping, expected_account=account)
+        if source.transport in ("local", "sftp") and source.format == "csv" and source.pattern:
+            return CsvFileSource(
+                _files(self._settings),  # FILE_TRANSPORT chooses where files are
+                source,
+                state,
+                flow_id=flow.id,
+                mapping=mapping,
+                now=_now,
+            )
+        raise ContractError(
+            [f"{flow.id}: no adapter for a {source.transport} source of format {source.format}"]
         )
-    raise ContractError(
-        [f"{flow.id}: no adapter for a {source.transport} source of format {source.format}"]
-    )
 
+    def target(self, flow: Flow, mapping: MappingFile) -> RecordTarget:
+        """Build the target of a flow: HubSpot or the ERP, as its direction says.
 
-def build_target(flow: Flow, mapping: MappingFile, settings: Settings) -> RecordTarget:
-    """Build the target of a flow: HubSpot or the ERP, as its direction says.
+        Args:
+            flow: Flow to run.
+            mapping: Mapping of the flow.
 
-    Args:
-        flow: Flow to run.
-        mapping: Mapping of the flow.
-        settings: Settings of the deployment.
+        Returns:
+            The target.
 
-    Returns:
-        The target.
+        Raises:
+            ContractError: A variable is missing.
+            TransportError: A value cannot be used by its transport.
+        """
+        if flow.direction == "erp_to_hubspot":
+            client, account = self._hubspot()
+            return HubSpotTarget(client, mapping, expected_account=account)
+        return AcmeOrderTarget(self._erp())
 
-    Raises:
-        ContractError: A variable is missing.
-        TransportError: A value cannot be used by its transport.
-    """
-    if flow.direction == "erp_to_hubspot":
-        client, account = _hubspot(settings)
-        return HubSpotTarget(client, mapping, expected_account=account)
-    if settings.erp_base_url is None:
-        raise ContractError(["ERP_BASE_URL is required"])
-    erp = HttpJsonClient(
-        settings.erp_base_url,
-        token=_secret(settings.erp_api_token),
-        allow_insecure_http=settings.sync_env == "dev",
-    )
-    return AcmeOrderTarget(erp)
+    def close(self) -> None:
+        """Close the clients this instance built."""
+        if self._hubspot_client is not None:
+            self._hubspot_client.close()
+        if self._erp_client is not None:
+            self._erp_client.close()
+
+    def _hubspot(self) -> tuple[HubSpotClient, int]:
+        """Give the HubSpot client, with the account it is expected to reach."""
+        token = _secret(self._settings.hubspot_access_token)
+        account = self._settings.hubspot_portal_id
+        if token is None or account is None:
+            given = {"HUBSPOT_ACCESS_TOKEN": token, "HUBSPOT_PORTAL_ID": account}
+            raise ContractError(
+                [f"{name} is required" for name, value in given.items() if value is None]
+            )
+        with self._lock:
+            if self._hubspot_client is None:
+                per_10s = self._settings.hubspot_limit_per_10s
+                self._hubspot_client = HubSpotClient(token, per_10s=per_10s)
+            return self._hubspot_client, account
+
+    def _erp(self) -> HttpJsonClient:
+        if self._settings.erp_base_url is None:
+            raise ContractError(["ERP_BASE_URL is required"])
+        with self._lock:
+            if self._erp_client is None:
+                self._erp_client = HttpJsonClient(
+                    self._settings.erp_base_url,
+                    token=_secret(self._settings.erp_api_token),
+                    allow_insecure_http=self._settings.sync_env == "dev",
+                )
+            return self._erp_client
 
 
 def _now() -> datetime:
@@ -112,18 +153,6 @@ def _now() -> datetime:
 
 def _secret(value: SecretStr | None) -> str | None:
     return None if value is None else value.get_secret_value()
-
-
-def _hubspot(settings: Settings) -> tuple[HubSpotClient, int]:
-    """Build the HubSpot client, with the account it is expected to reach."""
-    token = _secret(settings.hubspot_access_token)
-    account = settings.hubspot_portal_id
-    if token is None or account is None:
-        given = {"HUBSPOT_ACCESS_TOKEN": token, "HUBSPOT_PORTAL_ID": account}
-        raise ContractError(
-            [f"{name} is required" for name, value in given.items() if value is None]
-        )
-    return HubSpotClient(token, per_10s=settings.hubspot_limit_per_10s), account
 
 
 def _files(settings: Settings) -> FileTransport:

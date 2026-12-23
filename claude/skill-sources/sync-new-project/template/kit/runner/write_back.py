@@ -23,13 +23,13 @@ class Creation:
     target_id: str | None
 
 
-def save_due(flow_id: str, creations: Sequence[Creation], state: StateStore) -> int:
-    """Store every id before any is written back; return how many records came without one."""
-    missing = 0
+def save_due(flow_id: str, creations: Sequence[Creation], state: StateStore) -> list[str]:
+    """Store every id before any is written back; return the refs that came without one."""
+    missing: list[str] = []
     for creation in creations:
         if creation.target_id is None:
             state.add_dead_letter(flow_id, creation.key, "missing_target_id", creation.ref)
-            missing += 1
+            missing.append(creation.ref)
         else:
             state.save_write_back(flow_id, creation.ref, creation.target_id)
     return missing
@@ -37,15 +37,15 @@ def save_due(flow_id: str, creations: Sequence[Creation], state: StateStore) -> 
 
 def deliver(
     flow_id: str, creations: Sequence[Creation], source: RecordSource, state: StateStore
-) -> int:
-    """Write stored ids back; return how many records the source refused.
+) -> list[str]:
+    """Write stored ids back; return the refs the source refused.
 
     A refused record becomes a dead letter and keeps its entry.
 
     Raises:
         KitError: The source failed as a whole; the entries not delivered are kept.
     """
-    refused = 0
+    refused: list[str] = []
     for creation in creations:
         if creation.target_id is None:
             continue
@@ -53,13 +53,13 @@ def deliver(
             source.write_back(creation.ref, creation.target_id)
         except RowRejected as error:
             state.add_dead_letter(flow_id, creation.key, error.reason, creation.ref)
-            refused += 1
+            refused.append(creation.ref)
         else:
             state.clear_write_back(flow_id, creation.ref)
     return refused
 
 
-def drain(flow_id: str, source: RecordSource, state: StateStore) -> int:
+def drain(flow_id: str, source: RecordSource, state: StateStore) -> list[str]:
     """Retry the write-backs earlier runs left pending; see `deliver`."""
     pending = state.pending_write_backs(flow_id)
     creations = [Creation(ref, None, target_id) for ref, target_id in pending.items()]

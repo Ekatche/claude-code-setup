@@ -3,10 +3,11 @@
 import hashlib
 import json
 import time
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from kit.contracts.models import Flow, MappingFile, TargetValues
+from kit.contracts.models import AbortPolicy, Flow, MappingFile, TargetValues
 from kit.errors import RowRejected, RunAborted
 from kit.mapping.engine import apply_mapping
 from kit.runner import write_back
@@ -30,6 +31,21 @@ class _Rejection:
     ref: str
 
 
+@dataclass
+class Replay:
+    """Records to read again instead of a window, and what became of them.
+
+    Attributes:
+        refs: Source references to read.
+        failed: References the run sent back to the dead letters.
+        gone: References whose record no longer exists.
+    """
+
+    refs: Sequence[str]
+    failed: set[str] = field(default_factory=set)
+    gone: set[str] = field(default_factory=set)
+
+
 def run_flow(
     flow: Flow,
     mapping: MappingFile,
@@ -40,6 +56,7 @@ def run_flow(
     write_mode: WriteMode,
     now: datetime,
     since_override: datetime | None = None,
+    replay: Replay | None = None,
 ) -> RunSummary:
     """Run one flow once.
 
@@ -52,6 +69,8 @@ def run_flow(
         write_mode: `dry_run` writes nothing outside the dead letters and the journal.
         now: Time of the run; end of the window and next cursor, unless the window is capped.
         since_override: Start of the window, instead of the one the cursor gives.
+        replay: Read these records only. The abort thresholds do not apply, the cursor does
+            not move and the run is not journaled, so it never counts as a run of the flow.
 
     Returns:
         The summary of the run; `failed` with zero counts when the flow is already locked.
@@ -60,6 +79,9 @@ def run_flow(
         RunAborted: Too many rows were rejected, or the lock was lost.
         KitError: The source, the target or the state store failed as a whole.
     """
+    if replay is not None:  # its rows were all rejected once: a high ratio is expected
+        never = AbortPolicy(reject_ratio=1, consecutive=len(replay.refs) + 1)
+        flow = flow.model_copy(update={"abort": never})
     token = state.acquire_lock(flow.id, LEASE_SECONDS) if flow.lock else None
     run = Run(flow, mapping, source, target, state, write_mode, require_utc(now), token)
     if flow.lock and token is None:
@@ -67,20 +89,21 @@ def run_flow(
         report_run(summary, reason="locked")
         return summary
     try:
-        return _recorded(run, since_override)
+        return _recorded(run, since_override, replay)
     finally:
         if token is not None:
             state.release_lock(flow.id, token)
 
 
-def _recorded(run: Run, since_override: datetime | None) -> RunSummary:
+def _recorded(run: Run, since_override: datetime | None, replay: Replay | None) -> RunSummary:
     """Execute the run and journal it, whether it ends or raises."""
     try:
-        status, reason = _execute(run, since_override)
+        status, reason = _execute(run, since_override, replay)
     except BaseException as error:  # an interrupted run is recorded too; always re-raised
         summary = _summary(run, "failed")
         try:
-            run.state.record_run(summary)
+            if replay is None:
+                run.state.record_run(summary)
             report_run(
                 summary,
                 reason=error.reason if isinstance(error, RunAborted) else type(error).__name__,
@@ -90,7 +113,10 @@ def _recorded(run: Run, since_override: datetime | None) -> RunSummary:
                 run.source.commit(success=False)
         raise
     summary = _summary(run, status)
-    run.state.record_run(summary)
+    if replay is None:
+        run.state.record_run(summary)
+    else:
+        replay.failed.update(run.tally.failed)
     report_run(summary, reason=reason)
     return summary
 
@@ -110,12 +136,19 @@ def _summary(run: Run, status: RunStatus) -> RunSummary:
     )
 
 
-def _execute(run: Run, since_override: datetime | None) -> tuple[RunStatus, str | None]:
+def _execute(
+    run: Run, since_override: datetime | None, replay: Replay | None
+) -> tuple[RunStatus, str | None]:
     """Read, then write; return the status and why it failed, if it did."""
     if run.write_mode == "apply":
-        run.tally.refused += write_back.drain(run.flow.id, run.source, run.state)
-    window = _window(run, since_override)
-    pending = _screen(run, window)
+        run.tally.refuse(write_back.drain(run.flow.id, run.source, run.state))
+    if replay is None:
+        window = _window(run, since_override)
+        items = run.source.read(window.since, window.until)
+    else:
+        window = None
+        items = run.source.read_refs(replay.refs)
+    pending = _screen(run, items, replay)
     if run.write_mode == "dry_run":
         run.tally.written = len(pending)
         return _finished_status(run), None
@@ -127,7 +160,8 @@ def _execute(run: Run, since_override: datetime | None) -> tuple[RunStatus, str 
         return "failed", "reject_ratio"
     _renew(run)
     run.source.commit(success=True)
-    run.state.set_cursor(run.flow.id, window.until)
+    if window is not None:
+        run.state.set_cursor(run.flow.id, window.until)
     return _finished_status(run), None
 
 
@@ -144,14 +178,16 @@ def _window(run: Run, since_override: datetime | None) -> ReadWindow:
     return window
 
 
-def _screen(run: Run, window: ReadWindow) -> list[Pending]:
-    """Read and map the whole window, then store the dead letters unless the run aborts."""
+def _screen(
+    run: Run, items: Iterator[SourceItem | RejectedItem], replay: Replay | None
+) -> list[Pending]:
+    """Read and map every item, then store the dead letters unless the run aborts."""
     pending: list[Pending] = []
     rejections: list[_Rejection] = []
     seen: set[str] = set()
     awaiting = run.state.pending_write_backs(run.flow.id)
     streak = longest = 0
-    for item in run.source.read(window.since, window.until):
+    for item in items:
         run.tally.read += 1
         result = _translate(run, item, seen)
         if isinstance(result, _Rejection):
@@ -172,9 +208,18 @@ def _screen(run: Run, window: ReadWindow) -> list[Pending]:
         raise RunAborted("consecutive_rejects")
     if _over_ratio(run):
         raise RunAborted("reject_ratio")
-    for rejection in rejections:
-        run.state.add_dead_letter(run.flow.id, rejection.key, rejection.reason, rejection.ref)
+    _store(run, rejections, replay)
     return pending
+
+
+def _store(run: Run, rejections: list[_Rejection], replay: Replay | None) -> None:
+    """Keep the rejected rows as dead letters; a replay also notes what became of them."""
+    for rejection in rejections:
+        if replay is not None and rejection.reason == "source_gone":
+            replay.gone.add(rejection.ref)
+            continue
+        run.state.add_dead_letter(run.flow.id, rejection.key, rejection.reason, rejection.ref)
+        run.tally.failed.append(rejection.ref)
 
 
 def _translate(run: Run, item: SourceItem | RejectedItem, seen: set[str]) -> Pending | _Rejection:
