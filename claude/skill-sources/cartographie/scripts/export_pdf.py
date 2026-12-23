@@ -35,6 +35,8 @@ except ImportError:
 MERMAID_BLOCK = re.compile(r"```mermaid\n(.*?)```", re.DOTALL)
 VIEWBOX_WIDTH = re.compile(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ')
 WIDE_DIAGRAM = 900  # px: beyond this a diagram is unreadable on a portrait A4 page
+CSP_META = ("<meta http-equiv=\"Content-Security-Policy\" "
+            "content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">")
 LOCAL_LINK = re.compile(r'<a href="(?!https?://|mailto:)[^"]*">(.*?)</a>', re.DOTALL)
 CSS = """
 @page { size: A4 __ORIENTATION__; margin: 18mm 16mm 20mm;
@@ -96,22 +98,30 @@ def orientation(svgs: list[str]) -> str:
 
 
 def build_page(text: str, svgs: list[str]) -> str:
-    """Turn the Markdown (diagrams already swapped) into one printable HTML page."""
-    body = markdown.markdown(text, extensions=["tables", "fenced_code", "sane_lists"])
+    """Turn the Markdown (diagrams already swapped) into one printable HTML page.
+
+    The map is written from project content, so raw HTML in it is printed as text, never
+    interpreted, and the page forbids scripts and any fetch: it is opened from a file:// URL.
+    """
+    converter = markdown.Markdown(extensions=["tables", "fenced_code", "sane_lists"])
+    converter.preprocessors.deregister("html_block")
+    converter.inlinePatterns.deregister("html")
+    body = converter.convert(text)
     body = LOCAL_LINK.sub(r"\1", body)  # links to repo files lead nowhere in a PDF
     for n, svg in enumerate(svgs, 1):
         body = body.replace(f"<p>MAPDIAGRAM{n}END</p>", f"<figure>{svg}</figure>")
     heading = re.search(r"^# (.+)$", text, re.MULTILINE)
     title = heading.group(1).strip() if heading else "Cartographie"
     footer = f"{title} · {datetime.date.today().isoformat()}".replace("\\", "\\\\").replace('"', '\\"')
-    return (f'<!doctype html><html><head><meta charset="utf-8"><title>{html.escape(title)}</title>'
+    footer = footer.replace("<", "\\3c ")  # a CSS escape: "</style>" in a title cannot close the style block
+    return (f'<!doctype html><html><head><meta charset="utf-8">{CSP_META}<title>{html.escape(title)}</title>'
             f'<style>{CSS.replace("__FOOTER__", footer).replace("__ORIENTATION__", orientation(svgs))}</style>'
             f'</head><body>{body}</body></html>')
 
 
 def print_pdf(page: Path, out: Path, chrome: str) -> None:
     """Print the HTML page to PDF with headless Chrome. Raise RuntimeError when nothing is produced."""
-    cmd = [chrome, "--headless=new", "--no-sandbox", "--disable-gpu", "--no-pdf-header-footer",
+    cmd = [chrome, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
            f"--print-to-pdf={out}", page.as_uri()]
     done = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
     if done.returncode != 0 or not out.exists() or out.stat().st_size == 0:

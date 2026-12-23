@@ -6,7 +6,10 @@
 Read-only, stdlib only. Covers both scopes: the project (`.claude/`,
 `.mcp.json`) and the user config dir (`$CLAUDE_CONFIG_DIR`, else `~/.claude`).
 Prints names, never values: an MCP entry can carry a token in its env or
-headers, so only its key is shown.
+headers, so only its key is shown. A hook handler is shown with its values
+masked for the same reason: what it runs stays readable, what it carries
+(assignments, header and credential arguments, URL path and query,
+directories) does not. A short secret passed as a bare word is not detected.
 
 A file that exists but cannot be parsed is reported as `UNREADABLE` rather
 than skipped: a silent gap would look like "nothing installed" and produce
@@ -17,9 +20,20 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
+import shlex
 import sys
+import urllib.parse
 
 MAX_DESC = 110
+MASK = "…"
+ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=.+", re.DOTALL)
+# A flag whose value is a credential, or a request part that can carry one.
+VALUE_FLAG = re.compile(
+    r"^(-H|-u|-d|--?[\w-]*(header|user|data|token|secret|passw|key|auth|credential|cookie)[\w-]*)$",
+    re.IGNORECASE,
+)
+SECRET_LIKE = re.compile(r"^(?=.*[0-9])(?=.*[A-Za-z])[A-Za-z0-9_.+=-]{20,}$")
 
 
 def config_dir() -> pathlib.Path:
@@ -69,14 +83,70 @@ def describe(path: pathlib.Path, fallback: str) -> str:
     return f"{meta.get('name') or fallback} — {desc}" if desc else (meta.get("name") or fallback)
 
 
+def redact_url(url: str) -> str:
+    """Keep the scheme and host of a URL; drop credentials, path and query."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:
+        return MASK
+    if not parts.hostname:
+        return MASK
+    rest = f"/{MASK}" if parts.path.strip("/") or parts.query or parts.fragment else ""
+    return f"{parts.scheme}://{parts.hostname}{port}{rest}"
+
+
+def redact_token(token: str) -> str:
+    """Mask the value one shell word carries; keep what tells the tool apart."""
+    if token.startswith("-") and "=" in token:
+        flag, _, value = token.partition("=")
+        return f"{flag}={MASK if VALUE_FLAG.match(flag) else redact_token(value)}"
+    assignment = ASSIGNMENT.match(token)
+    if assignment:
+        return f"{assignment.group(1)}={MASK}"
+    if "://" in token:
+        return redact_url(token)
+    if "/" in token:
+        return pathlib.PurePosixPath(token).name or MASK
+    return MASK if SECRET_LIKE.match(token) else token
+
+
+def redact_command(command: str, depth: int = 0) -> str:
+    """Return a hook command with its values masked: what it runs, never what it carries."""
+    try:
+        words = shlex.split(command)
+    except ValueError:  # unbalanced quote: fall back to whitespace-separated words
+        words = command.split()
+    out, mask_next = [], False
+    for word in words:
+        if mask_next:
+            out.append(MASK)
+            mask_next = False
+        elif any(char.isspace() for char in word):  # a quoted inner command, or a quoted sentence
+            out.append(redact_command(word, depth + 1) if depth == 0 else MASK)
+        else:
+            out.append(redact_token(word))
+            mask_next = bool(VALUE_FLAG.match(word))
+    return " ".join(out)
+
+
+def handler_label(handler: dict) -> str:
+    """What one hook handler runs, with its values masked."""
+    command, url = handler.get("command"), handler.get("url")
+    if isinstance(command, str) and command:
+        return redact_command(command)
+    if isinstance(url, str) and url:
+        return redact_url(url)
+    return str(handler.get("type", "?"))
+
+
 def hook_rows(scope: str, settings: dict) -> list[str]:
     rows = []
     for event, groups in (settings.get("hooks") or {}).items():
         for group in groups or []:
             matcher = group.get("matcher") or "*"
             for handler in group.get("hooks") or []:
-                what = handler.get("command") or handler.get("url") or handler.get("type", "?")
-                rows.append(f"{scope} | {event} | {matcher} | {str(what)[:MAX_DESC]}")
+                rows.append(f"{scope} | {event} | {matcher} | {handler_label(handler)[:MAX_DESC]}")
     return rows
 
 

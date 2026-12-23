@@ -82,12 +82,16 @@ def find_chrome() -> str | None:
 
 
 def run_mmdc(src: Path, out: Path, chrome: str, *extra: str) -> subprocess.CompletedProcess[str]:
-    """Render one Mermaid source file with mermaid-cli, using the local Chrome (no browser download)."""
+    """Render one Mermaid source file with mermaid-cli, using the local Chrome (no browser download).
+
+    npx runs from the folder of `src` (a temporary directory in both callers), never from the
+    project being mapped: its `node_modules/.bin` and `.npmrc` must not decide what gets executed.
+    """
     cfg = src.with_name("pp.json")
     cfg.write_text(json.dumps({"executablePath": chrome, "args": ["--no-sandbox"]}))
     cmd = ["npx", "-y", MERMAID_CLI, "-i", str(src), "-o", str(out), "-p", str(cfg), *extra]
     env = {**os.environ, "PUPPETEER_SKIP_DOWNLOAD": "1"}
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=240, env=env, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=240, env=env, cwd=str(src.parent), check=False)
 
 
 def render(blocks: list[str]) -> list[str]:
