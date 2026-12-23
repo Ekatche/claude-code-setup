@@ -1,11 +1,13 @@
-"""File transport over a local folder. Symbolic links are not followed."""
+"""File transport over a local folder. Symbolic links inside the folder are not followed."""
 
 import builtins
+import errno
 import os
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from kit.errors import TransportError
@@ -43,6 +45,32 @@ def _scan(root: Path) -> Iterator[RemoteFile]:
                     yield RemoteFile(entry.name, info.st_size, modified_at)
 
 
+@contextmanager
+def _open_regular(path: Path) -> Iterator[int]:
+    """Yield a read descriptor on a regular file, checked on the descriptor itself."""
+    try:
+        # `O_NONBLOCK` so that opening a pipe does not wait for a writer.
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        if error.errno == errno.ELOOP:  # a symbolic link
+            raise TransportError("not_a_file") from None
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise TransportError("not_a_file")
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def _ensure_folder(folder: Path) -> None:
+    """Create an archive folder, refusing a link or anything else under its name."""
+    with suppress(FileExistsError):
+        folder.mkdir()
+    if not stat.S_ISDIR(folder.lstat().st_mode):
+        raise TransportError("archive_folder_invalid")
+
+
 def _remove_tmp(temporary: Path) -> None:
     """Remove a partial file, without masking the error that led here."""
     try:
@@ -66,11 +94,10 @@ class LocalFileTransport:
 
     def read(self, name: str) -> bytes:
         """Give the content of a file of at most `MAX_FILE_BYTES`."""
-        with _io_errors():
-            path = self._existing_file(name)
-            with path.open("rb") as handle:
-                check_size(os.fstat(handle.fileno()).st_size)
-                return read_capped(handle.read)
+        path = self._root / check_name(name)
+        with _io_errors(), _open_regular(path) as descriptor:
+            check_size(os.fstat(descriptor).st_size)
+            return read_capped(partial(os.read, descriptor))
 
     def write_atomic(self, name: str, data: bytes) -> None:
         """Write `<name>.tmp`, then rename it. An existing `name` is never overwritten."""
@@ -98,7 +125,7 @@ class LocalFileTransport:
             source = self._existing_file(name)
             archived = archive_name(name)
             target = self._root / folder / archived
-            target.parent.mkdir(exist_ok=True)
+            _ensure_folder(target.parent)
             if os.path.lexists(target):
                 raise TransportError("archive_name_taken")
             os.rename(source, target)

@@ -1,5 +1,6 @@
 import os
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -47,6 +48,59 @@ def test_list_and_read_ignore_symlinks_pointing_outside(root: Path, tmp_path: Pa
     assert transport.list("*") == []
     with pytest.raises(TransportError, match="not_a_file"):
         transport.read("link.csv")
+
+
+def test_read_does_not_follow_a_link_put_in_place_after_the_check(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "outside.csv").write_bytes(b"secret")
+    (root / "link.csv").symlink_to(tmp_path / "outside.csv")
+    regular = (tmp_path / "outside.csv").stat()
+    # Any check made on the path sees a regular file, as before the swap.
+    monkeypatch.setattr(Path, "lstat", lambda _: regular)
+
+    with pytest.raises(TransportError, match="not_a_file"):
+        LocalFileTransport(root).read("link.csv")
+
+
+@pytest.mark.parametrize("create", [os.mkfifo, os.mkdir])
+def test_read_refuses_what_is_not_a_regular_file(
+    root: Path, create: Callable[[Path], None]
+) -> None:
+    create(root / "a.csv")
+
+    with pytest.raises(TransportError, match="not_a_file"):
+        LocalFileTransport(root).read("a.csv")
+
+
+def test_write_atomic_does_not_write_through_a_linked_tmp(root: Path, tmp_path: Path) -> None:
+    (tmp_path / "victim").write_bytes(b"kept")
+    (root / "out.csv.tmp").symlink_to(tmp_path / "victim")
+
+    LocalFileTransport(root).write_atomic("out.csv", b"new")
+
+    assert (tmp_path / "victim").read_bytes() == b"kept"
+    assert not (root / "out.csv").is_symlink()
+    assert (root / "out.csv").read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("kind", ["linked_folder", "dangling_link", "file"])
+def test_move_refuses_an_archive_folder_that_is_not_a_folder(
+    root: Path, tmp_path: Path, kind: str
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    if kind == "file":
+        _put(root, "processed")
+    else:
+        (root / "processed").symlink_to(elsewhere)
+    if kind == "linked_folder":
+        elsewhere.mkdir()
+    _put(root, "a.csv", b"abc")
+
+    with pytest.raises(TransportError, match="archive_folder_invalid"):
+        LocalFileTransport(root).move("a.csv", "processed")
+    assert (root / "a.csv").read_bytes() == b"abc"
+    assert not elsewhere.exists() or list(elsewhere.iterdir()) == []
 
 
 def test_missing_root_is_a_transport_error(tmp_path: Path) -> None:

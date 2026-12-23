@@ -10,7 +10,7 @@ import posixpath
 import stat
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -107,8 +107,20 @@ def _remote_files(entries: list[paramiko.SFTPAttributes]) -> Iterator[RemoteFile
         yield RemoteFile(entry.filename, entry.st_size, modified_at)
 
 
+def _ensure_folder(sftp: paramiko.SFTPClient, folder: str) -> None:
+    """Create an archive folder, refusing a link or anything else under its name."""
+    if not _exists(sftp, folder):
+        sftp.mkdir(folder)
+    mode = sftp.lstat(folder).st_mode
+    if mode is None or not stat.S_ISDIR(mode):
+        raise TransportError("archive_folder_invalid")
+
+
 def _upload(sftp: paramiko.SFTPClient, temporary: str, target: str, data: bytes) -> None:
-    with sftp.open(temporary, "wb") as remote:
+    # A file or a link left under this name is removed, never written through.
+    with suppress(FileNotFoundError):
+        sftp.remove(temporary)
+    with sftp.open(temporary, "wx") as remote:  # `x` asks the server for an exclusive creation
         remote.write(data)
     # The library ignores a failure to close the file: check what the server kept.
     if _file_size(sftp, temporary) != len(data):
@@ -196,8 +208,7 @@ class SftpFileTransport:
         target = posixpath.join(directory, archived)
         with self._session() as sftp:
             _file_size(sftp, source)
-            if not _exists(sftp, directory):
-                sftp.mkdir(directory)
+            _ensure_folder(sftp, directory)
             if _exists(sftp, target):
                 raise TransportError("archive_name_taken")
             sftp.rename(source, target)

@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from kit.contracts.models import SourceRow
-from kit.errors import RowRejected, TransportError
+from kit.errors import TransportError
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +17,15 @@ class ParsedRow:
     values: SourceRow
 
 
-def read_csv(data: bytes, *, encoding: str, delimiter: str) -> Iterator[ParsedRow]:
+@dataclass(frozen=True, slots=True)
+class RejectedRow:
+    """A data row that cannot be read: its first line and a stable snake_case code."""
+
+    line: int
+    reason: str
+
+
+def read_csv(data: bytes, *, encoding: str, delimiter: str) -> Iterator[ParsedRow | RejectedRow]:
     """Parse a CSV file whose first non-blank line is the header.
 
     Args:
@@ -26,11 +34,11 @@ def read_csv(data: bytes, *, encoding: str, delimiter: str) -> Iterator[ParsedRo
         delimiter: Cell separator.
 
     Returns:
-        The data rows. Blank lines are skipped; empty and missing cells are `None`.
+        The data rows. Blank lines are skipped and empty cells are `None`. A row whose cell count
+        differs from the header's is a `RejectedRow`; the rows after it are still read.
 
     Raises:
         TransportError: The file cannot be decoded, has no usable header or is not valid CSV.
-        RowRejected: While iterating, a row has more cells than the header. Iteration ends there.
     """
     try:
         text = data.decode(encoding)
@@ -61,9 +69,8 @@ def _records(stream: io.StringIO, delimiter: str) -> Iterator[tuple[int, list[st
         raise TransportError(f"malformed_csv: line {start}") from None
 
 
-def _parse_row(line: int, cells: list[str], columns: list[str]) -> ParsedRow:
-    if len(cells) > len(columns):
-        detail = f"line {line}: {len(cells)} cells for {len(columns)} columns"
-        raise RowRejected("malformed_row", detail)
-    padded = cells + [""] * (len(columns) - len(cells))
-    return ParsedRow(line, {name: cell or None for name, cell in zip(columns, padded)})
+def _parse_row(line: int, cells: list[str], columns: list[str]) -> ParsedRow | RejectedRow:
+    # A short row may be a line cut by a truncated upload: never read it as empty values.
+    if len(cells) != len(columns):
+        return RejectedRow(line, "malformed_row")
+    return ParsedRow(line, {name: cell or None for name, cell in zip(columns, cells)})
