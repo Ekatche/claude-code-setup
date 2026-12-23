@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from client_sync.infrastructure.acme_erp import AcmeOrderTarget
-from kit.errors import TransportError
+from kit.errors import PartialWrite, TransportError
 from kit.http.retry import RetryPolicy
 from kit.mapping.engine import MappedRecord
 from kit.runner.ports import WriteOutcome
@@ -128,3 +128,27 @@ def test_current_values_cannot_be_read() -> None:
 
     with pytest.raises(TransportError, match="existing_unsupported"):
         target(handler).existing(["1"], ["label"])
+
+
+@pytest.mark.parametrize(("key", "status", "target_id"), [(None, 201, None), ("17", 200, "17")])
+def test_a_success_that_cannot_be_read_is_a_written_record(
+    key: str | None, status: int, target_id: str | None
+) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, text="Created")
+
+    outcomes = target(handle).write([record(key)], BOTH)
+
+    assert outcomes == [WriteOutcome(key, target_id, key is None, None)]
+
+
+def test_an_outage_after_a_create_keeps_its_outcome() -> None:
+    answers = iter([httpx.Response(201, json={"id": "17"}), httpx.Response(503)])
+
+    with pytest.raises(PartialWrite) as raised:
+        target(lambda request: next(answers)).write([record(None), record(None)], BOTH)
+
+    assert raised.value.outcomes == [WriteOutcome(None, "17", True, None)]
+    cause = raised.value.cause
+    assert isinstance(cause, TransportError)
+    assert cause.status == 503

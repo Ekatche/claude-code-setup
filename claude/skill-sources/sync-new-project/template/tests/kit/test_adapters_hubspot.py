@@ -201,3 +201,14 @@ def test_an_outage_during_write_back_propagates(error: Exception) -> None:
         write_back([error])
 
     assert raised.value is error
+
+
+def test_another_account_is_never_read() -> None:
+    fake = FakeHubSpot(ACCOUNT)
+    stored(fake, "7")
+    source = HubSpotSource(fake, MAPPING, expected_account=1)
+
+    with pytest.raises(WriteNotAllowed):
+        next(source.read(None, datetime.now(UTC)))
+    with pytest.raises(WriteNotAllowed):
+        next(source.read_refs(["deals:7"]))

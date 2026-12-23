@@ -1,12 +1,13 @@
 """Ids of created records written back to the source, across failures and reruns."""
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import pytest
 
 from kit.contracts.models import AbortPolicy, Flow, MappingFile
-from kit.errors import RowRejected, TransportError
+from kit.errors import PartialWrite, RowRejected, TransportError
 from kit.mapping.engine import MappedRecord
 from kit.runner.ports import SourceItem, WriteOutcome
 from kit.runner.run import run_flow
@@ -152,3 +153,36 @@ def test_a_create_without_target_id_is_a_dead_letter() -> None:
     ]
     assert source.write_backs == [] and state.pending_write_backs(FLOW.id) == {}
     assert state.last_hash("companies:customer:erp", "C1") is not None
+
+
+class InterruptedTarget(FakeTarget):
+    """Write the first record of its first batch, then fail."""
+
+    def write(
+        self, records: Sequence[MappedRecord], operations: frozenset[str]
+    ) -> list[WriteOutcome]:
+        if self.writes:
+            return super().write(records, operations)
+        done = super().write(records[:1], operations)
+        raise PartialWrite(done, TransportError("down", status=503))
+
+
+@pytest.mark.parametrize("key", ["", "C"])
+def test_an_interrupted_batch_keeps_what_was_written(key: str) -> None:
+    codes = [key and f"{key}{n}" for n in (1, 2)]
+    source = FakeSource([item(code, f"new#{n}") for n, code in enumerate(codes, 1)])
+    target, state = InterruptedTarget(), InMemoryStateStore(Clock())
+
+    with pytest.raises(TransportError, match="down"):
+        run(source, target, state)
+
+    last = state.last_run(FLOW.id)
+    assert last is not None
+    assert (last.status, last.written) == ("failed", 1)
+    assert state.get_cursor(FLOW.id) is None
+    assert [ref for ref, _ in source.write_backs] == ["new#1"]
+    assert state.pending_write_backs(FLOW.id) == {}
+
+    assert run(source, target, state).status == "success"
+    assert [len(batch) for batch in target.writes] == [1, 1]
+    assert [ref for ref, _ in source.write_backs] == ["new#1", "new#2"]

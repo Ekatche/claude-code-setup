@@ -4,10 +4,12 @@ import json
 import os
 import shutil
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import pytest
 
 from client_sync.infrastructure.acme_erp import AcmeOrderTarget
 from kit.contracts.loader import load_flows, load_mapping
@@ -29,6 +31,24 @@ def example(flow_id: str) -> tuple[Flow, MappingFile]:
     flows = load_flows(ROOT / "flows.yaml").flows
     flow = next(flow for flow in flows if flow.id == flow_id)
     return flow, load_mapping(ROOT / flow.mapping)
+
+
+def deal() -> HubSpotRecord:
+    values: dict[str, str | None] = {
+        "dealname": "Example deal",
+        "amount": "1200",
+        "acme_order_id": None,
+    }
+    return HubSpotRecord("1", values, datetime.now(UTC) - timedelta(hours=1))
+
+
+def order_target(erp: Callable[[httpx.Request], httpx.Response]) -> AcmeOrderTarget:
+    client = HttpJsonClient(
+        "https://erp.example.test",
+        token=None,
+        client=httpx.Client(transport=httpx.MockTransport(erp)),
+    )
+    return AcmeOrderTarget(client)
 
 
 def test_the_company_file_reaches_hubspot(tmp_path: Path) -> None:
@@ -73,21 +93,10 @@ def test_a_new_deal_becomes_one_order(tmp_path: Path) -> None:
         return httpx.Response(200)
 
     fake = FakeHubSpot(ACCOUNT)
-    fake.records["deals"] = {
-        "1": HubSpotRecord(
-            "1",
-            {"dealname": "Example deal", "amount": "1200", "acme_order_id": None},
-            datetime.now(UTC) - timedelta(hours=1),
-        )
-    }
+    fake.records["deals"] = {"1": deal()}
     state = InMemoryStateStore(lambda: datetime.now(UTC))
     source = HubSpotSource(fake, mapping, expected_account=ACCOUNT)
-    client = HttpJsonClient(
-        "https://erp.example.test",
-        token=None,
-        client=httpx.Client(transport=httpx.MockTransport(erp)),
-    )
-    target = AcmeOrderTarget(client)
+    target = order_target(erp)
 
     def run() -> str:
         return run_flow(
@@ -103,3 +112,58 @@ def test_a_new_deal_becomes_one_order(tmp_path: Path) -> None:
 
     assert requests in ([("POST", "/orders")], [("POST", "/orders"), ("PUT", "/orders/501")])
     assert state.pending_write_backs(flow.id) == {}
+
+
+def test_an_unreadable_creation_is_not_sent_again() -> None:
+    flow, mapping = example("hubspot-deals-to-acme")
+    requests: list[str] = []
+
+    def erp(request: httpx.Request) -> httpx.Response:
+        requests.append(request.method)
+        return httpx.Response(201, text="Created")
+
+    fake = FakeHubSpot(ACCOUNT)
+    fake.records["deals"] = {"1": deal()}
+    state = InMemoryStateStore(lambda: datetime.now(UTC))
+    source = HubSpotSource(fake, mapping, expected_account=ACCOUNT)
+    target = order_target(erp)
+
+    for _ in range(2):
+        run_flow(flow, mapping, source, target, state, write_mode="apply", now=datetime.now(UTC))
+
+    assert requests == ["POST"]
+    assert [letter.reason for letter in state.list_dead_letters(flow.id)] == ["missing_target_id"]
+
+
+@pytest.mark.parametrize("count", [10, 60])
+def test_two_waiting_exports_end_with_the_newer_values(tmp_path: Path, count: int) -> None:
+    flow, mapping = example("acme-companies-to-hubspot")
+    (tmp_path / "incoming").mkdir()
+    for name, age in (("OLD", 7200), ("NEW", 3600)):
+        path = tmp_path / "incoming" / f"companies_{name}.csv"
+        lines = [f"C{n};{name} {n};FR;" for n in range(count)]
+        header = "customer_code;company_name;country_code;phone"
+        path.write_bytes("\n".join([header, *lines]).encode("latin-1"))
+        os.utime(path, (time.time() - age, time.time() - age))
+    fake = FakeHubSpot(ACCOUNT)
+    state = InMemoryStateStore(lambda: datetime.now(UTC))
+    source = CsvFileSource(
+        LocalFileTransport(tmp_path),
+        flow.source,
+        state,
+        flow_id=flow.id,
+        mapping=mapping,
+        now=lambda: datetime.now(UTC),
+    )
+    target = HubSpotTarget(fake, mapping, expected_account=ACCOUNT)
+
+    for _ in range(2):
+        summary = run_flow(
+            flow, mapping, source, target, state, write_mode="apply", now=datetime.now(UTC)
+        )
+        assert (summary.status, summary.written, summary.rejected) == ("success", count, 0)
+
+    names = {record.properties["name"] for record in fake.records["companies"].values()}
+    assert names == {f"NEW {n}" for n in range(count)}
+    assert list((tmp_path / "incoming").iterdir()) == []
+    assert len(list((tmp_path / "processed").iterdir())) == 2

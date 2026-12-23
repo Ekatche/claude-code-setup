@@ -11,11 +11,19 @@ from kit.errors import TransportError
 from kit.runner.ports import RejectedItem, SourceItem
 from kit.state.port import StateStore
 from kit.transports.csv_reader import ParsedRow, RejectedRow, read_csv, read_header
-from kit.transports.files import ArchiveFolder, FileTransport, ready_files, split_pattern
+from kit.transports.files import (
+    MAX_FILE_BYTES,
+    ArchiveFolder,
+    FileTransport,
+    RemoteFile,
+    ready_files,
+    split_pattern,
+)
 
 # `<file name>@<first 12 hex of the file SHA-256>:<line>`; line 0 stands for the whole file.
 _REF = re.compile(r"(?P<file>.+)@(?P<digest>[0-9a-f]{12}):(?P<line>\d+)", re.DOTALL)
 _DIGEST_CHARS = 12
+_TOO_LARGE = "file_too_large"
 _WHOLE_FILE_CODES = frozenset(
     {"undecodable_file", "missing_header", "duplicate_header", "malformed_csv"}
 )
@@ -30,8 +38,22 @@ class _Taken:
     digest: str
 
 
+@dataclass(frozen=True)
+class _Chosen:
+    """The one file of a run that had not been seen."""
+
+    name: str
+    data: bytes
+    digest: str
+    refusal: str | None
+
+
 class CsvFileSource:
-    """Read the ready files of a pattern, and archive them once a run succeeds."""
+    """Read the ready files of a pattern, one unseen file per run.
+
+    A backlog drains oldest first, so that a newer export never loses to an older one and the
+    keys of two exports never meet in one batch. Files are archived once a run succeeds.
+    """
 
     def __init__(
         self,
@@ -70,26 +92,20 @@ class CsvFileSource:
         self._taken: list[_Taken] = []
 
     def read(self, since: datetime | None, until: datetime) -> Iterator[SourceItem | RejectedItem]:
-        """See `RecordSource.read`. The window is ignored: every file not yet seen is read."""
+        """See `RecordSource.read`. The window is ignored: the oldest file not yet seen is read.
+
+        Files already seen, and files too large to be read, are all taken in the same run.
+        """
         self._taken = []
-        digests: set[str] = set()
+        chosen: _Chosen | None = None
         listed = self._transport.list(self._pattern)
         for file in ready_files(listed, now=self._now(), min_age_seconds=self._min_age):
-            data = self._transport.read(file.name)
-            digest = hashlib.sha256(data).hexdigest()
-            if digest in digests or self._state.seen_file(self._flow_id, digest):
-                self._taken.append(_Taken(file.name, "processed", digest))
-                continue
-            digests.add(digest)
-            refusal = self._refusal(data)
-            folder: ArchiveFolder = "processed" if refusal is None else "failed"
-            self._taken.append(_Taken(file.name, folder, digest))
-            prefix = f"{file.name.rpartition('/')[2]}@{digest[:_DIGEST_CHARS]}"
-            if refusal is not None:
-                yield RejectedItem(f"{prefix}:0", refusal)
-                continue
-            for row in self._rows(data):
-                yield _item(f"{prefix}:{row.line}", row)
+            if file.size > MAX_FILE_BYTES:
+                yield self._refuse_unread(file)
+            else:
+                chosen = self._consider(file.name, chosen)
+        if chosen is not None:
+            yield from self._items(chosen)
 
     def read_refs(self, refs: Sequence[str]) -> Iterator[SourceItem | RejectedItem]:
         """See `RecordSource.read_refs`.
@@ -126,6 +142,39 @@ class CsvFileSource:
         """
         raise TransportError("write_back_unsupported")
 
+    def _consider(self, name: str, chosen: _Chosen | None) -> _Chosen | None:
+        """Queue a file for archiving if it was seen, or if the run has no file yet.
+
+        Returns:
+            The file of the run; any other unseen file stays in the inbox.
+        """
+        data = self._transport.read(name)
+        digest = hashlib.sha256(data).hexdigest()
+        repeated = chosen is not None and digest == chosen.digest
+        if repeated or self._state.seen_file(self._flow_id, digest):
+            self._taken.append(_Taken(name, "processed", digest))
+            return chosen
+        if chosen is not None:
+            return chosen
+        refusal = self._refusal(data)
+        self._taken.append(_Taken(name, "processed" if refusal is None else "failed", digest))
+        return _Chosen(name, data, digest, refusal)
+
+    def _refuse_unread(self, file: RemoteFile) -> RejectedItem:
+        """Refuse a file over the size cap; its content is not read."""
+        bare = file.name.rpartition("/")[2]
+        digest = _unread_digest(bare, file.size)
+        self._taken.append(_Taken(file.name, "failed", digest))
+        return RejectedItem(f"{bare}@{digest[:_DIGEST_CHARS]}:0", _TOO_LARGE)
+
+    def _items(self, chosen: _Chosen) -> Iterator[SourceItem | RejectedItem]:
+        prefix = f"{chosen.name.rpartition('/')[2]}@{chosen.digest[:_DIGEST_CHARS]}"
+        if chosen.refusal is not None:
+            yield RejectedItem(f"{prefix}:0", chosen.refusal)
+            return
+        for row in self._rows(chosen.data):
+            yield _item(f"{prefix}:{row.line}", row)
+
     def _rows(self, data: bytes) -> Iterator[ParsedRow | RejectedRow]:
         return read_csv(data, encoding=self._encoding, delimiter=self._delimiter)
 
@@ -146,11 +195,11 @@ class CsvFileSource:
         self, file: str, digest: str, lines: set[int]
     ) -> dict[str, SourceItem | RejectedItem]:
         """Give the items of the named lines of one file, by ref; none when it is gone."""
-        data = self._find(file, digest)
-        if data is None:
+        found = self._find(file, digest)
+        if found is None:
             return {}
+        data, refusal = found
         prefix = f"{file}@{digest}"
-        refusal = self._refusal(data)
         if refusal is not None:
             return {f"{prefix}:{line}": RejectedItem(f"{prefix}:{line}", refusal) for line in lines}
         return {
@@ -159,17 +208,35 @@ class CsvFileSource:
             if row.line in lines
         }
 
-    def _find(self, file: str, digest: str) -> bytes | None:
-        """Look for a content in the archives, where its name is prefixed, then in the inbox."""
+    def _find(self, file: str, digest: str) -> tuple[bytes, str | None] | None:
+        """Look for a file in the archives, where its name is prefixed, then in the inbox.
+
+        Returns:
+            Its content and why it is refused as a whole, if it is; `None` when it is gone.
+        """
         for folder in ("processed", "failed", self._inbox):
             for listed in self._transport.list(f"{folder}/*" if folder else "*"):
                 name = listed.name.rpartition("/")[2]
                 if name != file and not name.endswith(f"_{file}"):
                     continue
-                data = self._transport.read(listed.name)
-                if hashlib.sha256(data).hexdigest().startswith(digest):
-                    return data
+                if found := self._match(listed, file, digest):
+                    return found
         return None
+
+    def _match(self, listed: RemoteFile, file: str, digest: str) -> tuple[bytes, str | None] | None:
+        """Give what `_find` returns when a listed file is the one of the ref."""
+        if listed.size > MAX_FILE_BYTES:
+            unread = _unread_digest(file, listed.size)
+            return (b"", _TOO_LARGE) if unread.startswith(digest) else None
+        data = self._transport.read(listed.name)
+        if not hashlib.sha256(data).hexdigest().startswith(digest):
+            return None
+        return data, self._refusal(data)
+
+
+def _unread_digest(file: str, size: int) -> str:
+    """Identify a file that is not read, by its name and size."""
+    return hashlib.sha256(f"{file}:{size}".encode()).hexdigest()
 
 
 def _item(ref: str, row: ParsedRow | RejectedRow) -> SourceItem | RejectedItem:

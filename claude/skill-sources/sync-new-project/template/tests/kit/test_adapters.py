@@ -195,3 +195,37 @@ def test_read_refs_does_not_take_another_content_under_the_same_name(inbox: Inbo
 def test_a_file_source_cannot_be_written_back(inbox: Inbox) -> None:
     with pytest.raises(TransportError, match="write_back_unsupported"):
         inbox.source.write_back("companies_1.csv@000000000000:2", "7")
+
+
+def test_one_unseen_file_is_read_per_run_oldest_first(inbox: Inbox) -> None:
+    inbox.drop("companies_old.csv", GOOD)
+    inbox.drop("companies_again.csv", GOOD, age=1800)
+    inbox.drop("companies_new.csv", b"code;name\nC3;Gamma\n", age=600)
+
+    assert rows(inbox.read()) == ["C1", "C2"]
+    inbox.source.commit(success=True)
+    assert inbox.files("incoming") == ["companies_new.csv"]
+
+    assert rows(inbox.read()) == ["C3"]
+    inbox.source.commit(success=True)
+    assert inbox.files("incoming") == []
+
+
+def test_an_oversized_file_is_refused_and_does_not_hold_the_others(
+    inbox: Inbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for module in ("kit.transports.files", "kit.runner.adapters.csv_file"):
+        monkeypatch.setattr(f"{module}.MAX_FILE_BYTES", len(GOOD))
+    inbox.drop("companies_big.csv", GOOD + b"C3;Gamma\n", age=7200)
+    inbox.drop("companies_1.csv", GOOD)
+
+    items = inbox.read()
+    inbox.source.commit(success=True)
+
+    assert reasons(items) == ["file_too_large"]
+    assert items[0].ref.startswith("companies_big.csv@")
+    assert items[0].ref.endswith(":0")
+    assert rows(items) == ["C1", "C2"]
+    assert inbox.files("incoming") == []
+    assert len(inbox.files("failed")) == 1
+    assert list(inbox.source.read_refs([items[0].ref])) == [items[0]]

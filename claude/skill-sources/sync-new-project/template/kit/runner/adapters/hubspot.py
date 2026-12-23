@@ -18,7 +18,7 @@ _logger = get_logger(__name__)
 
 
 class _Account:
-    """Refuse any write until the account of the token is the expected one."""
+    """Refuse to go on until the account of the token is the expected one."""
 
     def __init__(self, port: HubSpotPort, expected: int) -> None:
         self._port = port
@@ -122,7 +122,12 @@ class HubSpotSource:
         self._account = _Account(port, expected_account)
 
     def read(self, since: datetime | None, until: datetime) -> Iterator[SourceItem | RejectedItem]:
-        """See `RecordSource.read`. Records come in id order, not oldest first."""
+        """See `RecordSource.read`. Records come in id order, not oldest first.
+
+        Raises:
+            WriteNotAllowed: The token belongs to another account.
+        """
+        self._account.check()
         records = self._port.search_modified_since(
             self._object, since or _EPOCH, until, self._properties
         )
@@ -137,7 +142,12 @@ class HubSpotSource:
             yield SourceItem(f"{self._object}:{record.hubspot_id}", record.properties)
 
     def read_refs(self, refs: Sequence[str]) -> Iterator[SourceItem | RejectedItem]:
-        """See `RecordSource.read_refs`."""
+        """See `RecordSource.read_refs`.
+
+        Raises:
+            WriteNotAllowed: The token belongs to another account.
+        """
+        self._account.check()
         ids = [_record_id(ref) for ref in refs]
         found = self._port.batch_read_by_key(self._object, None, ids, self._properties)
         for ref, hubspot_id in zip(refs, ids, strict=True):

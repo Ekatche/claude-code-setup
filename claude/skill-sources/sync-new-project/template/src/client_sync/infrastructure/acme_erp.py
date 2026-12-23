@@ -1,11 +1,16 @@
-"""Example ERP adapter: the orders API of Acme ERP. Replace it by the adapter of your ERP."""
+"""Example ERP adapter: the orders API of Acme ERP. Replace it by the adapter of your ERP.
+
+A `POST` whose answer never arrives, after the ERP committed the order, cannot be told from one
+that did nothing: the next run creates the order again. Only the ERP can settle it, with an
+idempotency key on the creation or a lookup before it. The kit cannot.
+"""
 
 import re
 from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, ValidationError
 
-from kit.errors import TransportError
+from kit.errors import PartialWrite, TransportError
 from kit.mapping.engine import MappedRecord
 from kit.runner.ports import WriteOutcome
 from kit.transports.rest import HttpJsonClient
@@ -44,9 +49,18 @@ class AcmeOrderTarget:
         """See `RecordTarget.write`. A record without key is a create.
 
         Raises:
-            TransportError: The ERP as a whole failed.
+            PartialWrite: The ERP as a whole failed after some records were handled.
+            TransportError: The ERP as a whole failed on the first record.
         """
-        return [self._write(record, operations) for record in records]
+        outcomes: list[WriteOutcome] = []
+        for record in records:
+            try:
+                outcomes.append(self._write(record, operations))
+            except TransportError as error:
+                if not outcomes:
+                    raise
+                raise PartialWrite(outcomes, error) from error
+        return outcomes
 
     def _write(self, record: MappedRecord, operations: frozenset[str]) -> WriteOutcome:
         key = record.key
@@ -61,6 +75,9 @@ class AcmeOrderTarget:
             self._client.send_json("PUT", f"/orders/{key}", dict(record.values), idempotent=True)
         except TransportError as error:
             status = error.status
+            # The ERP did the write; only its answer cannot be read.
+            if status is not None and 200 <= status < 300:
+                return WriteOutcome(key, key, key is None, None)
             if status is None or not 400 <= status < 500 or status in _OUTAGE_STATUSES:
                 raise
             return WriteOutcome(key, None, False, f"http_{status}")

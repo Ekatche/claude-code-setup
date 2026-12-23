@@ -3,32 +3,22 @@
 import hashlib
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from kit.contracts.models import Flow, MappingFile, TargetValues
 from kit.errors import RowRejected, RunAborted
-from kit.mapping.engine import MappedRecord, apply_mapping
+from kit.mapping.engine import apply_mapping
 from kit.runner import write_back
-from kit.runner.outgoing import outgoing_records
-from kit.runner.ports import RecordSource, RecordTarget, RejectedItem, SourceItem, WriteOutcome
+from kit.runner.ports import RecordSource, RecordTarget, RejectedItem, SourceItem
 from kit.runner.report import report_run, report_window_capped, report_write_back_pending
 from kit.runner.window import ReadWindow, read_window
 from kit.runner.write_mode import WriteMode
+from kit.runner.writing import Pending, Run, write_batch
 from kit.state.port import RunStatus, RunSummary, StateStore, require_utc
 
 LEASE_SECONDS = 3600
 BATCH_SIZE = 100
-
-
-@dataclass(frozen=True)
-class _Pending:
-    """A mapped record that has to be written."""
-
-    ref: str
-    identity: str
-    record: MappedRecord
-    digest: str
 
 
 @dataclass(frozen=True)
@@ -38,42 +28,6 @@ class _Rejection:
     key: str | None
     reason: str
     ref: str
-
-
-@dataclass
-class _Tally:
-    """Counts of a run, filled as it goes."""
-
-    read: int = 0
-    written: int = 0
-    skipped: int = 0
-    rejected: int = 0
-    refused: int = 0  # dead letters of write-backs: not rows, so outside the abort ratio
-
-
-@dataclass(frozen=True)
-class _Run:
-    """Everything one run works with."""
-
-    flow: Flow
-    mapping: MappingFile
-    source: RecordSource
-    target: RecordTarget
-    state: StateStore
-    write_mode: WriteMode
-    now: datetime
-    token: str | None
-    started: float = field(default_factory=time.monotonic)
-    tally: _Tally = field(default_factory=_Tally)
-
-    @property
-    def source_side(self) -> str:
-        return "erp" if self.flow.direction == "erp_to_hubspot" else "hubspot"
-
-    @property
-    def scope(self) -> str:
-        """Scope of the hashes, shared by every flow of one direction on one object."""
-        return f"{self.mapping.object.hubspot}:{self.mapping.object.erp}:{self.source_side}"
 
 
 def run_flow(
@@ -107,7 +61,7 @@ def run_flow(
         KitError: The source, the target or the state store failed as a whole.
     """
     token = state.acquire_lock(flow.id, LEASE_SECONDS) if flow.lock else None
-    run = _Run(flow, mapping, source, target, state, write_mode, require_utc(now), token)
+    run = Run(flow, mapping, source, target, state, write_mode, require_utc(now), token)
     if flow.lock and token is None:
         summary = _summary(run, "failed")
         report_run(summary, reason="locked")
@@ -119,7 +73,7 @@ def run_flow(
             state.release_lock(flow.id, token)
 
 
-def _recorded(run: _Run, since_override: datetime | None) -> RunSummary:
+def _recorded(run: Run, since_override: datetime | None) -> RunSummary:
     """Execute the run and journal it, whether it ends or raises."""
     try:
         status, reason = _execute(run, since_override)
@@ -141,7 +95,7 @@ def _recorded(run: _Run, since_override: datetime | None) -> RunSummary:
     return summary
 
 
-def _summary(run: _Run, status: RunStatus) -> RunSummary:
+def _summary(run: Run, status: RunStatus) -> RunSummary:
     elapsed = timedelta(seconds=time.monotonic() - run.started)
     return RunSummary(
         flow_id=run.flow.id,
@@ -156,7 +110,7 @@ def _summary(run: _Run, status: RunStatus) -> RunSummary:
     )
 
 
-def _execute(run: _Run, since_override: datetime | None) -> tuple[RunStatus, str | None]:
+def _execute(run: Run, since_override: datetime | None) -> tuple[RunStatus, str | None]:
     """Read, then write; return the status and why it failed, if it did."""
     if run.write_mode == "apply":
         run.tally.refused += write_back.drain(run.flow.id, run.source, run.state)
@@ -166,7 +120,7 @@ def _execute(run: _Run, since_override: datetime | None) -> tuple[RunStatus, str
         run.tally.written = len(pending)
         return _finished_status(run), None
     for start in range(0, len(pending), BATCH_SIZE):
-        _write_batch(run, pending[start : start + BATCH_SIZE])
+        write_batch(run, pending[start : start + BATCH_SIZE])
         _renew(run)
     if _over_ratio(run):
         run.source.commit(success=False)
@@ -177,12 +131,12 @@ def _execute(run: _Run, since_override: datetime | None) -> tuple[RunStatus, str
     return _finished_status(run), None
 
 
-def _finished_status(run: _Run) -> RunStatus:
+def _finished_status(run: Run) -> RunStatus:
     """Status of a run that reached its end."""
     return "partial" if run.tally.rejected or run.tally.refused else "success"
 
 
-def _window(run: _Run, since_override: datetime | None) -> ReadWindow:
+def _window(run: Run, since_override: datetime | None) -> ReadWindow:
     cursor = run.state.get_cursor(run.flow.id)
     window = read_window(run.flow.window, cursor, run.now, since_override)
     if window.capped:
@@ -190,9 +144,9 @@ def _window(run: _Run, since_override: datetime | None) -> ReadWindow:
     return window
 
 
-def _screen(run: _Run, window: ReadWindow) -> list[_Pending]:
+def _screen(run: Run, window: ReadWindow) -> list[Pending]:
     """Read and map the whole window, then store the dead letters unless the run aborts."""
-    pending: list[_Pending] = []
+    pending: list[Pending] = []
     rejections: list[_Rejection] = []
     seen: set[str] = set()
     awaiting = run.state.pending_write_backs(run.flow.id)
@@ -223,7 +177,7 @@ def _screen(run: _Run, window: ReadWindow) -> list[_Pending]:
     return pending
 
 
-def _translate(run: _Run, item: SourceItem | RejectedItem, seen: set[str]) -> _Pending | _Rejection:
+def _translate(run: Run, item: SourceItem | RejectedItem, seen: set[str]) -> Pending | _Rejection:
     """Map one item and give it an identity no earlier row of the run has."""
     if isinstance(item, RejectedItem):
         return _Rejection(None, item.reason, item.ref)
@@ -235,52 +189,21 @@ def _translate(run: _Run, item: SourceItem | RejectedItem, seen: set[str]) -> _P
     if identity in seen:
         return _Rejection(record.key, "duplicate_key_in_batch", item.ref)
     seen.add(identity)
-    return _Pending(item.ref, identity, record, _digest(record.values))
+    return Pending(item.ref, identity, record, _digest(record.values))
 
 
 def _digest(values: TargetValues) -> str:
     return hashlib.sha256(json.dumps(sorted(values.items())).encode()).hexdigest()
 
 
-def _over_ratio(run: _Run) -> bool:
+def _over_ratio(run: Run) -> bool:
     """Tell whether enough rows were read, and too many of them rejected."""
     abort = run.flow.abort
     read = run.tally.read
     return read >= abort.min_rows and run.tally.rejected > abort.reject_ratio * read
 
 
-def _write_batch(run: _Run, batch: list[_Pending]) -> None:
-    """Write one batch, remember what succeeded and write the new ids back."""
-    records = outgoing_records(run.target, [entry.record for entry in batch])
-    outcomes = run.target.write(records, run.flow.operations)
-    done: list[tuple[_Pending, WriteOutcome]] = []
-    for entry, outcome in zip(batch, outcomes, strict=True):
-        if outcome.error is None:
-            done.append((entry, outcome))
-            continue
-        run.state.add_dead_letter(run.flow.id, entry.record.key, outcome.error, entry.ref)
-        run.tally.rejected += 1
-    creations = _creations(run, done)
-    # Ids, then hashes, then the source: no failure may lose an id or create a record twice.
-    run.tally.refused += write_back.save_due(run.flow.id, creations, run.state)
-    run.state.save_hashes(run.scope, {entry.identity: entry.digest for entry, _ in done})
-    run.tally.written += len(done)
-    run.tally.refused += write_back.deliver(run.flow.id, creations, run.source, run.state)
-
-
-def _creations(run: _Run, done: list[tuple[_Pending, WriteOutcome]]) -> list[write_back.Creation]:
-    """List the created records whose id the mapping sends back to the source."""
-    wanted = run.mapping.write_back
-    if wanted is None or getattr(wanted, run.source_side) is None:
-        return []
-    return [
-        write_back.Creation(entry.ref, entry.record.key, outcome.target_id)
-        for entry, outcome in done
-        if outcome.created
-    ]
-
-
-def _renew(run: _Run) -> None:
+def _renew(run: Run) -> None:
     """Extend the lease of the run.
 
     Raises:

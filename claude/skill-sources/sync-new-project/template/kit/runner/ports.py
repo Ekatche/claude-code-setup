@@ -102,6 +102,7 @@ class RecordTarget(Protocol):
             `operations` is not written and comes back with an error code.
 
         Raises:
+            PartialWrite: The target as a whole failed after it had handled some records.
             KitError: The target as a whole failed; no record is to blame.
         """
         ...

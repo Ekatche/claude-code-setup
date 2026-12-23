@@ -1,5 +1,11 @@
 """Typed errors raised by the kit."""
 
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # the ports import this module
+    from kit.runner.ports import WriteOutcome
+
 
 class KitError(Exception):
     """Base class of every error raised by the kit."""
@@ -47,6 +53,21 @@ class TransportError(KitError):
         """
         super().__init__(message)
         self.status: int | None = status
+
+
+class PartialWrite(KitError):
+    """A target failed as a whole after it had handled the first records of a batch."""
+
+    def __init__(self, outcomes: "Sequence[WriteOutcome]", cause: Exception) -> None:
+        """Keep what was done, so that it is not done again.
+
+        Args:
+            outcomes: One outcome per handled record, for the first records of the batch.
+            cause: Failure that stopped the batch.
+        """
+        super().__init__(f"partial write: {type(cause).__name__}")
+        self.outcomes: Sequence[WriteOutcome] = outcomes
+        self.cause: Exception = cause
 
 
 class HubSpotError(KitError):
