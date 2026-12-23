@@ -12,7 +12,7 @@ et **Antigravity / agy** (`~/.gemini/`).
   `odoo-specialist`, `sagex3-specialist`), les sources
   de skills partagées (`micro-dev`, `executing-micro-plans`, `adr`,
   `sync-new-usecase`, `sync-new-port`, `sync-audit`, `sync-ship`,
-  `sync-debug`, `sync-new-specialist`, `senior-ai-engineer`, `senior-backend`,
+  `sync-debug`, `sync-new-project`, `sync-new-specialist`, `senior-ai-engineer`, `senior-backend`,
   `senior-frontend`, `senior-fullstack`, `cartographie`), deux skills propres à Claude Code
   (`claude-automation-recommender`, qui recommande hooks, subagents, skills, plugins et serveurs MCP
   pour un projet, et `claude-automation-applier`, qui applique les recommandations retenues), et un

@@ -38,6 +38,7 @@ SHARED_SKILLS=(
   sync-audit
   sync-ship
   sync-debug
+  sync-new-project
   sync-new-specialist
   senior-ai-engineer
   senior-backend
