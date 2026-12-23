@@ -41,6 +41,12 @@ et **Antigravity / agy** (`~/.gemini/`).
   `.claude/agents`, `.claude/skills` et `.claude/commands`. `--check` échoue
   quand le bloc ne correspond plus aux fichiers. Rien n'est modifié hors des
   deux marqueurs. Testé par `tests/test-router.py`.
+- `tests/test-inventory.py` : l'inventaire du recommender liste les hooks sans
+  les valeurs qu'ils portent (affectations, en-têtes, identifiants, chemin et
+  paramètres d'URL, dossiers).
+- `tests/test-cartographie-scripts.py` : `npx` part du dossier temporaire, le
+  HTML brut d'une carte sort en texte dans le PDF, la page porte une CSP et
+  Chrome garde son sandbox. Demande le paquet `markdown`.
 - `docs/micro/` : les plans micro-dev des changements apportés **à ce repo**.
   Ils décrivent ce qui est amélioré ici et pourquoi. Un plan versionné ici ne
   nomme aucun projet, aucun dépôt applicatif et aucun chemin de module privé —
@@ -109,6 +115,65 @@ avoir relu un fichier contre ses sources, on met à jour sa date
 `last_verified` à la main : elle atteste une vérification réellement faite.
 Tout nouvel agent `*-specialist` doit avoir une entrée, sinon
 `tests/test-references.py` échoue.
+
+## Commandes courantes
+
+Toutes se lancent depuis la racine de ce repo, sauf mention contraire.
+
+### Mettre à jour
+
+| Besoin | Commande |
+|---|---|
+| Recevoir sur une machine les changements du repo | `git pull` — les fichiers liés sont à jour aussitôt |
+| ↳ le `git pull` a ajouté une skill, un agent ou un hook | `./bootstrap.sh` — crée les liens manquants, idempotent |
+| Voir les écarts entre la machine et le repo, sans rien changer | `./drift-check.sh` |
+| Ramener dans le repo les `settings.json` et la liste des plugins | `./sync.sh` — scrube et vérifie avant d'écrire |
+| Rafraîchir les marketplaces de plugins | `claude plugin marketplace update` |
+| Mettre à jour un plugin | `claude plugin update <plugin>@<marketplace>`, puis `./sync.sh` |
+| Lister les plugins installés | `claude plugin list` |
+
+### Auditer les skills et les agents
+
+| Question | Commande | Fréquence |
+|---|---|---|
+| Une référence interne est-elle cassée ? | `python3 tests/test-references.py` | à chaque push (CI) |
+| Quels fichiers sont à revérifier contre leurs sources ? | `python3 freshness-check.py` (`--max-age <jours>` pour changer la limite) | à la main, une fois par mois |
+| Quelles skills et quels agents servent vraiment ? | `python3 claude/skill-sources/claude-automation-recommender/scripts/usage.py` (`--days <jours>`, `--with-subagents`) — compte les appels dans les transcripts, liste ce qui est installé et jamais appelé | à la main, avant de retirer une skill ou de choisir laquelle reçoit des évals |
+| Une skill donne-t-elle encore le bon résultat ? | dans Claude Code : « relance les évals de `<skill>` » — rejoue `evals/evals.json` de la skill avec `skill-creator` | à chaque changement de modèle |
+
+Quand `freshness-check.py` liste un fichier : le relire contre les sources
+indiquées, le corriger, puis mettre sa date `last_verified` à jour dans
+`claude/freshness.json`.
+
+### Équiper un projet
+
+À lancer dans le projet, depuis Claude Code.
+
+| Besoin | Commande |
+|---|---|
+| Savoir quelles automatisations manquent | `/claude-automation-recommender` — rapport avec un identifiant par recommandation (H1, A1, S1…). Il mesure d'abord l'usage du projet sur 30 jours et cite les compteurs dans ses preuves ; sans transcripts, il écrit `not measured` et travaille sur le code seul |
+| Voir cette mesure d'usage seule, sans le rapport | `python3 <ce repo>/claude/skill-sources/claude-automation-recommender/scripts/usage.py --project <projet>` — noms et compteurs seulement, jamais le texte d'un prompt |
+| Appliquer des recommandations | « applique H1 et A1 » — déclenche `claude-automation-applier` |
+| Vérifier que le bloc de routage du projet est à jour | `python3 <ce repo>/claude/skill-sources/claude-automation-applier/scripts/router.py <projet> --check` |
+| Réécrire le bloc de routage | la même commande sans `--check` |
+| Auditer les fichiers d'instructions du projet | `/claude-md-management:claude-md-improver` |
+| Y consigner ce que la session a appris | `/claude-md-management:revise-claude-md` |
+
+### Tester avant un commit
+
+```bash
+./scrub-check.sh <fichiers modifiés>
+bash tests/test-scrub-check.sh
+bash tests/test-hooks-claude.sh
+bash tests/test-hooks-gemini.sh
+python3 tests/test-agents.py
+python3 tests/test-skills-gemini.py
+python3 tests/test-references.py
+python3 tests/test-router.py
+python3 tests/test-inventory.py
+python3 tests/test-usage.py
+uv run --with 'markdown>=3.5' python tests/test-cartographie-scripts.py
+```
 
 ## Sécurité
 
