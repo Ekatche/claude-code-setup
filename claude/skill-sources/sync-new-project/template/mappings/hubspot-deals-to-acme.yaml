@@ -1,0 +1,14 @@
+# HubSpot deals to Acme ERP orders. Reference schema: contracts/mapping.schema.json
+version: 1
+flow: hubspot-deals-to-acme
+object: {hubspot: deals, erp: order}
+key: {hubspot: acme_order_id, erp: order_number}
+write_back: {hubspot: acme_order_id}
+fields:
+  - hubspot: dealname
+    erp: label
+    owner: hubspot
+  - hubspot: amount
+    erp: total
+    owner: hubspot
+    transforms: [to_number]

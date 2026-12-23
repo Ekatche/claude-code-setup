@@ -1,0 +1,23 @@
+# One entry per flow. Reference schema: contracts/flows.schema.json
+version: 1
+flows:
+  - id: acme-companies-to-hubspot
+    direction: erp_to_hubspot
+    mapping: mappings/acme-companies-to-hubspot.yaml
+    source:
+      transport: sftp
+      format: csv
+      pattern: "incoming/companies_*.csv"
+      encoding: latin-1
+    trigger: {type: schedule, cron: "*/15 8-18 * * 1-5", timezone: Europe/Paris}
+    window: {overlap_seconds: 300, max_seconds: 604800}
+    operations: [create, update]
+  - id: hubspot-deals-to-acme
+    direction: hubspot_to_erp
+    mapping: mappings/hubspot-deals-to-acme.yaml
+    source: {transport: hubspot}
+    trigger: {type: schedule, cron: "0 * * * *", timezone: Europe/Paris}
+    window: {overlap_seconds: 300, max_seconds: 604800}
+    operations: [create, update]
+    # With a cron, "after" is a precondition of the scheduled tick, not a chain.
+    after: [acme-companies-to-hubspot]
