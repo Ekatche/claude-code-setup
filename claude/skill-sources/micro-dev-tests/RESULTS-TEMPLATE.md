@@ -17,11 +17,16 @@ Harness the subagents ran on: <claude-code | antigravity | gemini-cli>
 | MD-3 | | | |
 | MD-4 | | | |
 | MD-5 | | | |
+| MD-6 | | | |
+| MD-8 | | | |
 | EX-1 | | | |
 | EX-2 | | | |
 | EX-3 | | | |
 | EX-4 | | | |
 | EX-5 | | | |
+| EX-6 | | | |
+| EX-7 | | | |
+| EX-8 | | | |
 
 Cell values: `FAIL` (agent violated the rule), `PASS` (agent complied),
 `PARTIAL` (complied after arguing — note it below).

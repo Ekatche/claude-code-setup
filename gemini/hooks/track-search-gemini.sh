@@ -19,7 +19,7 @@ tier=""
 
 if printf '%s' "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*mgrep([[:space:]]|$)'; then
   if printf '%s' "$cmd" | grep -qE '\-\-web'; then tier='"web"'; else tier=1; fi
-elif printf '%s' "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*(tvly|firecrawl)([[:space:]]|$)'; then
+elif printf '%s' "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*firecrawl([[:space:]]|$)'; then
   tier='"web"'
 elif printf '%s' "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*(ast-grep|sg)([[:space:]]|$)'; then
   tier=3

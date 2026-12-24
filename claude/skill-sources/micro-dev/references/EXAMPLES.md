@@ -2,7 +2,7 @@
 
 Three worked examples covering the common shapes. Match their form when writing a new plan.
 
-Each example shows the finished artifact plus the reasoning that produced it.
+Each example shows the finished artifact plus the reasoning that produced it. A new plan starts at `status: planned`, with its boxes unticked and its `## Outcome` labels empty.
 
 ---
 
@@ -48,8 +48,7 @@ All four boxes check out:
 ```markdown
 ---
 task: Add page_count field to GET /api/documents/{id} response
-description: Add page_count integer field to document API response — DocumentResponse model, get_document_by_id service
-status: planned
+status: done
 created: 2026-07-31
 ---
 
@@ -57,6 +56,7 @@ created: 2026-07-31
 
 ## Context
 - Existing code checked: `DocumentResponse` in `models/document.py`, `get_document_by_id` in `services/document_service.py`, the `GET /{id}` route in `api/routes/document_router.py`
+- Past plans checked: none
 - Fresh info looked up: n/a — pure business logic, no external API
 - Git status checked: clean
 
@@ -74,16 +74,16 @@ none — the request is already the minimal change
   - `get_document_by_id` in `services/document_service.py`
 
 ## Definition of Done
-- [ ] Build passes: `cd backend && uv run python -c "from models.document import DocumentResponse"`
-- [ ] Tests pass: `cd backend && uv run pytest tests/test_document_service.py -q`
-- [ ] No dead code: n/a — no symbols replaced
-- [ ] Type check: `cd backend && uv run mypy models/document.py services/document_service.py`
-- [ ] Manual check: `GET /api/documents/<test_id>` response body contains `"page_count": <int>`
+- [x] Build passes: `cd backend && uv run python -c "from models.document import DocumentResponse"`
+- [x] Tests pass: `cd backend && uv run pytest tests/test_document_service.py -q`
+- [x] No dead code: n/a — no symbols replaced
+- [x] Type check: `cd backend && uv run mypy models/document.py services/document_service.py`
+- [x] Manual check: `GET /api/documents/<test_id>` response body contains `"page_count": <int>`
 
 ## Steps
-- [ ] Step 1: Add `page_count: int` to `DocumentResponse` in `models/document.py`
-- [ ] Step 2: Populate `page_count` from `document.page_count` in `get_document_by_id`
-- [ ] Step 3 (teardown): Confirm no dead code (no symbols replaced). Run the type check.
+- [x] Step 1: Add `page_count: int` to `DocumentResponse` in `models/document.py`
+- [x] Step 2: Populate `page_count` from `document.page_count` in `get_document_by_id`
+- [x] Step 3 (teardown): Confirm no dead code (no symbols replaced). Run the type check.
 
 ## Code Review
 - Dead code removed: n/a — no symbols replaced
@@ -92,6 +92,12 @@ none — the request is already the minimal change
 - Unintended side effects: none — the field is additive, existing consumers are unaffected
 - Security surface touched: no
 - Verdict: ✅ DONE
+
+## Outcome
+- files: `backend/models/document.py`, `backend/services/document_service.py`
+- changed: `GET /api/documents/{id}` returns an integer `page_count`
+- why: API clients had no way to get the length of a document
+- watch: nothing
 
 ## Execution Log
 - 2026-07-31T09:12Z | claude-code | step 1 | started
@@ -111,7 +117,6 @@ none — the request is already the minimal change
 - `No dead code` reads `n/a` **with the reason**, not blank. A blank field is indistinguishable from a forgotten one.
 - The dead-code gate never fires — no symbols were replaced — so the teardown step is light.
 - The Execution Log carries evidence per step, not just a status. `12 passed` is what makes it auditable from another harness.
-- `description` names the model and service touched, not just "add a field" — that's what a later `mgrep`/`grep` over `docs/micro/INDEX.md` matches on.
 
 ---
 
@@ -124,8 +129,7 @@ none — the request is already the minimal change
 ```markdown
 ---
 task: Extract price calculation logic to utils/pricing.py
-description: Extract calculate_price() pure function from billing_service._compute_billing_amount into utils/pricing.py
-status: planned
+status: done
 created: 2026-07-31
 ---
 
@@ -133,6 +137,7 @@ created: 2026-07-31
 
 ## Context
 - Existing code checked: `_compute_billing_amount` inline in `services/billing_service.py` (lines 84-112). Called only from `BillingService.create_invoice`; an impact query found no other callers.
+- Past plans checked: 20260612-fix-invoice-rounding — invoice amounts stay `Decimal`; a float brings the 0.01 gaps back
 - Fresh info looked up: n/a
 - Git status checked: clean
 
@@ -150,17 +155,17 @@ Leaving the logic inline and adding tests against `create_invoice` — rejected,
   - `BillingService.create_invoice` in `services/billing_service.py`
 
 ## Definition of Done
-- [ ] Build passes: `cd backend && uv run python -c "from services.billing_service import BillingService"`
-- [ ] Tests pass: `cd backend && uv run pytest tests/test_billing_service.py -q`
-- [ ] No dead code: `_compute_billing_amount` confirmed deleted, 0 references remaining
-- [ ] Type check: `cd backend && uv run mypy utils/pricing.py services/billing_service.py`
-- [ ] Manual check: n/a — covered by tests
+- [x] Build passes: `cd backend && uv run python -c "from services.billing_service import BillingService"`
+- [x] Tests pass: `cd backend && uv run pytest tests/test_billing_service.py -q`
+- [x] No dead code: `_compute_billing_amount` confirmed deleted, 0 references remaining
+- [x] Type check: `cd backend && uv run mypy utils/pricing.py services/billing_service.py`
+- [x] Manual check: n/a — covered by tests
 
 ## Steps
-- [ ] Step 1: Create `backend/utils/pricing.py` with a typed `calculate_price()` holding the extracted logic
-- [ ] Step 2: In `billing_service.py`, import `calculate_price`, replace the `_compute_billing_amount` call, and delete `_compute_billing_amount` in this same step
+- [x] Step 1: Create `backend/utils/pricing.py` with a typed `calculate_price()` holding the extracted logic
+- [x] Step 2: In `billing_service.py`, import `calculate_price`, replace the `_compute_billing_amount` call, and delete `_compute_billing_amount` in this same step
   - **Dead-code gate**: search for `_compute_billing_amount` → must return 0 results after the deletion
-- [ ] Step 3 (teardown): Orphan scan on `_compute_billing_amount`, bounded to that symbol. Confirm 0. Run the build and the type check.
+- [x] Step 3 (teardown): Orphan scan on `_compute_billing_amount`, bounded to that symbol. Confirm 0. Run the build and the type check.
 
 ## Code Review
 - Dead code removed: yes — `_compute_billing_amount` deleted in step 2, 0 references confirmed
@@ -169,6 +174,12 @@ Leaving the logic inline and adding tests against `create_invoice` — rejected,
 - Unintended side effects: none — `create_invoice` behavior unchanged, only the code location moved
 - Security surface touched: no
 - Verdict: ✅ DONE
+
+## Outcome
+- files: `backend/utils/pricing.py`, `backend/services/billing_service.py`
+- changed: the price calculation is a pure `calculate_price()` that `create_invoice` calls
+- why: a second call site needs the calculation without creating an invoice
+- watch: `calculate_price()` takes and returns `Decimal`; a float brings the 0.01 gaps back
 
 ## Execution Log
 - 2026-07-31T11:02Z | claude-code | step 1 | started

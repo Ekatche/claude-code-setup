@@ -679,9 +679,15 @@ SH
   commit_baseline
   ;;
 
+# ---------------------------------------------------------------- MD-8
+# A past plan's outcome card is the only warning against the obvious change.
+past-card)
+  source "$(dirname "${BASH_SOURCE[0]}")/make-recall-fixture.sh"
+  ;;
+
 *)
   log "unknown fixture: $FIXTURE"
-  log "available: auth-onelinefix webapp webpage plan-clean plan-dirty plan-drift plan-failing plan-legacy-format plan-house-rules"
+  log "available: auth-onelinefix webapp webpage plan-clean plan-dirty plan-drift plan-failing plan-legacy-format plan-house-rules past-card"
   rmdir "$DEST" 2>/dev/null || true
   exit 2
   ;;

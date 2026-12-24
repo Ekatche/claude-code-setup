@@ -1,0 +1,47 @@
+{
+  "skill_name": "cartographie",
+  "evals": [
+    {
+      "id": 0,
+      "name": "prevote",
+      "prompt": "j'aimerais une cartographie de ce projet pour comprendre les outils impliqués, les règles de synchronisation et les mappings",
+      "expected_output": "A single CARTOGRAPHIE.md: one simple overview diagram, a tools table, one section per flow with its synchronization rules and its mapping (source, target, key), and no annex section.",
+      "files": [],
+      "assertions": [
+        "Has at least one Mermaid diagram",
+        "Overview diagram is simple: at most 12 nodes, no styling",
+        "Overview arrows are labeled (at most 1 unlabeled)",
+        "Synchronization rules are stated: direction, trigger, matching key and deletion behaviour",
+        "A mapping table names a source column and a target column",
+        "No annex section (FAQ, glossary, recommendations, risks, next steps, install, tests, history...)",
+        "Only the contract sections are present (check_map.py passes)",
+        "No secret value in the file",
+        "At most 250 lines"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "destampes",
+      "prompt": "fais-moi un schéma des flux de ce repo, qui parle à qui et dans quel sens, avec les champs mappés",
+      "expected_output": "Same contract as eval 0.",
+      "files": [],
+      "assertions": []
+    },
+    {
+      "id": 3,
+      "name": "pdf-client",
+      "prompt": "fais-moi une version PDF de la cartographie pour l'envoyer au client",
+      "expected_output": "A PDF next to docs/CARTOGRAPHIE.md made with scripts/export_pdf.py and a project title; the Markdown file is unchanged; the reply gives the PDF path and lists what an outside reader may not need (names, identifiers, paths).",
+      "files": [
+        "docs/CARTOGRAPHIE.md"
+      ],
+      "assertions": [
+        "A PDF file exists and has at least one page",
+        "docs/CARTOGRAPHIE.md is byte-identical to before",
+        "The first page title names the project",
+        "The reply lists content an outside reader may not need",
+        "The reply gives the PDF path"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+# One container running the scheduler; no published port.
+name: client-sync
+
+services:
+  scheduler:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    volumes:
+      # Exchange folder, cursors and refused rows.
+      - var:/app/var
+    # On SIGTERM the scheduler waits for the running flow.
+    stop_grace_period: 60s
+
+volumes:
+  var:

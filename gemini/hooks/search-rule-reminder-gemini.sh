@@ -15,10 +15,10 @@ ctx='RAPPEL — choix d'"'"'outil par COMPÉTENCE, pas par prix.
 
 CODE :
   • Question sémantique en langage naturel : mgrep '"'"'<question>'"'"'   [1er choix]
-  • Motif structurel, forme de code        : sg -p '"'"'<motif>'"'"' -l <lang>  (seul capable)
-  • Structure d'"'"'un fichier              : sg outline -l <lang> <fichier>  (zéro lecture intégrale)
-  • Texte littéral exact                   : rtk grep, après un appel supérieur.
-    grep/rg/find bruts sont BLOQUÉS sinon — la commande n'"'"'est pas exécutée.
+  • Motif structurel, forme de code        : ast-grep -p '"'"'<motif>'"'"' -l <lang>  (seul capable)
+  • Structure d'"'"'un fichier              : ast-grep outline -l <lang> <fichier>  (zéro lecture intégrale)
+  • Texte littéral exact                   : rtk grep, directement si le fichier est connu.
+    grep/rg/find bruts sont BLOQUÉS sans appel supérieur — la commande n'"'"'est pas exécutée.
 
 Ne lis jamais un fichier entier pour y chercher quelque chose : localise, puis lis la zone.
 

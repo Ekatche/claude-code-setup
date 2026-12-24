@@ -50,7 +50,7 @@ Act as an engineer who treats the plan file as the only source of truth and refu
 **Do NOT use when:**
 - No plan file exists → use `micro-dev` to produce one first
 - The task was fast-path (daily-log only, no PLAN.md) → nothing to execute
-- The plan sits under `docs/micro/archive/` → it is already `done`; read it for reference, do not re-run it
+- The plan sits under `docs/micro/archive/` → it is already `done`; read it for reference, do not re-run it. An older plan may exist only as a card in `docs/micro/archive/<YYYY-MM>.md`; its full text is in git history
 - The plan is multi-phase / architectural → wrong tool, that is GSD territory
 
 ## The Iron Law
@@ -99,7 +99,6 @@ Harness id is one of `claude-code`, `antigravity`, `gemini-cli`. Get the timesta
 | When may a step be `[x]`? | Only with the proving command's output in the same message. |
 | A step needs a file outside `Surgical Scope`? | Stop. The plan was wrong. Ask the user. |
 | A step fails twice? | `status: blocked`, leave `[~]`, report. Never skip ahead. |
-| Who commits? | Nobody. Staging is the user's call. |
 
 Seven phases, in order: load and reconcile → critical review → preflight → execution loop → failure protocol (on demand) → teardown → close out.
 
@@ -193,7 +192,7 @@ For each unchecked step, in order:
 4. Dead Code Gate: if the step replaced a symbol listed in Surgical Scope,
    search for remaining references and delete or migrate them IN THIS STEP.
    Search with `mcp__token-savior__find_symbol` or `ast-grep -p '<symbol>(...)'
-   -l <lang>` — raw grep is blocked until a higher-tier search has run.
+   -l <lang>` — a repo-wide grep is blocked until one of those has run.
 5. Run the verification command for this step. Read the exit code.
 6. Exit 0 → set `- [x]`, append: <ts> | <harness> | step N | done | <evidence>
    Non-zero → the step is NOT done. Go to Phase 5 (Failure protocol).
@@ -229,9 +228,14 @@ Where a code graph is available, the orphan scan is a `callers_of` query per rep
 2. **Read the whole diff, line by line**, before filling anything in. `git diff` plus `git status` for new files. The DoD checks what someone thought to check; the diff shows what you actually did. A green DoD over a diff nobody read is the failure mode this step exists for — a stray `.parent`, a deleted docstring, a debug print and an inline style all pass every test in the plan. For each changed line, answer: does it trace to a step, and does it obey the convention files read in Phase 3?
 3. **Any test added by this plan must pass with no external service running.** Run it with the project's services down. A test that needs a live database, a live API or a network key is an integration test — it belongs behind an explicit marker or a skip, never in the default suite, or the next person's DoD fails for reasons that have nothing to do with their change.
 4. Fill `## Code Review` completely — every field gets a value, no blanks.
-5. All DoD items pass → frontmatter `status: done`. Any item fails → `status: blocked` with the reason. Write `done` exactly — not `complete` or `completed`; `micro-dev`'s archive sweep matches it literally. Leave the plan folder where it is: archiving is the sweep's job, not this skill's.
-6. Final Execution Log line with state `done` or `blocked`.
-7. Report to the user: what changed, the DoD output, and what is left.
+5. Every DoD item passes → fill `## Outcome` from the diff you just read (create the section right after `## Code Review` if the plan has none). It is exactly four lines, in English, in this order, each with a value: `- files: …`, `- changed: …`, `- why: …`, `- watch: …`. Then run the card check; it must print `4 4`:
+   ```bash
+   awk 'BEGIN{split("files changed why watch",w," ")} {sub(/\r$/,"")} /^## Outcome[ \t]*$/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ ("^- " w[n] ": +[^ \t]")) ok++} END{print n+0, ok+0}' <plan path>
+   ```
+   `files` holds real repo-relative paths in backticks, a trailing `/` for a folder; more than six files become folders, never the repo root. `watch` is what the next person who changes these files must know, or `nothing` when there is no trap.
+6. The card check printed `4 4` in this same message → frontmatter `status: done`. Any DoD item fails → `status: blocked` with the reason, and no card. Write `done` exactly — not `complete` or `completed`; `micro-dev`'s archive sweep matches it literally. Leave the plan folder where it is: archiving is the sweep's job, not this skill's, and an older plan may exist only as a card in `docs/micro/archive/<YYYY-MM>.md`, its full text in git history.
+7. Final Execution Log line with state `done` or `blocked`.
+8. Report to the user: what changed, the DoD output, and what is left.
 
 **Never commit or push.** Staging is the user's call unless they asked for it as part of the task.
 
@@ -258,6 +262,7 @@ A plan that satisfies these can be picked up by any harness with no conversation
 - Ticking a step on a plan that has no `Definition of Done` to grade it against
 - Closing out without having read the diff — a green DoD is not a review
 - Adding a test that needs a live database or API to the default suite
+- `status: done` with no complete `## Outcome`
 
 ## Rationalizations
 
@@ -276,20 +281,17 @@ A plan that satisfies these can be picked up by any harness with no conversation
 
 ## Tooling on Claude Code
 
-The plan file is the state, and this machine's hooks assume that. Three
+The plan file is the state, and this machine's hooks assume that. Two
 consequences while executing:
 
 - **Search** — pick the tool by what the question is. Natural-language question
   about the code: `mgrep '<question>'` first (paid, and the point of paying).
   Known symbol name: `mcp__token-savior__find_symbol`, exact and free. Code
-  shape: `ast-grep -p '<motif>' -l <lang>`. `grep`, `rg`, `find -name` and the
-  `Grep` tool are refused until one of those has run in the same turn.
+  shape: `ast-grep -p '<motif>' -l <lang>`. `rtk grep` on a named file is
+  always allowed. Broad searches (`grep -r`, a directory target, `find -name`)
+  are refused until one of those has run in the same turn.
 - **Read** — no `Read` over 500 lines without `offset`/`limit`. Locate the zone
   first (`ast-grep outline -l <lang> <file>`), read it after.
-- **Compaction** — the context compacts at 200 000 tokens, subagents included.
-  The plan file is what survives it. Write `- [~]` and the Execution Log line
-  *before* doing the work, not after; that is what makes a mid-step compaction
-  or crash recoverable.
 
 Delegating a step to a subagent: `sonnet` covers ordinary implementation and
 verification steps. Reserve `opus` for steps whose cost of being wrong is

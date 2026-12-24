@@ -1,6 +1,9 @@
 # Règles Globales (Tous les projets)
 
 ## 1. Processus `micro-dev` & `executing-micro-plans`
+- **Rappel des plans passés** : avant de répondre à une proposition de changer ou d'améliorer quelque chose dans un projet qui a un dossier `docs/micro/`, lance `recall` depuis la racine du projet, avec le chemin du fichier quand il est connu, sinon avec des mots-clés en anglais (la langue des fiches), et commence ta réponse par les fiches qui s'appliquent (slug et une ligne chacune) ; ton avis vient après. Pas de dossier `docs/micro/` : passe. Écris le chemin avec `~` tel quel (seule cette forme peut passer sans confirmation), sauf si `CLAUDE_CONFIG_DIR` ou `GEMINI_DIR` déplace le dossier.
+  - Claude Code : `python3 ~/.claude/skills/micro-dev/scripts/micro.py recall <chemin ou mots-clés>`
+  - agy : `python3 ~/.gemini/config/skills/micro-dev/scripts/micro.py recall <chemin ou mots-clés>`
 - Avant de commencer toute petite tâche de développement (correction de bug, micro-fonctionnalité, petit refactor, ajustement de config — 1 à 5 fichiers) ou lors d'une question technique nécessitant d'éditer du code, tu DOIS systématiquement demander à l'utilisateur : *"Voulez-vous que j'utilise la skill `micro-dev` pour traiter cette demande ?"*
 - Si la réponse est oui, applique strictement le workflow `micro-dev` (`docs/micro/<YYYYMMDD>-<slug>/PLAN.md` ou fast-path avec `DAILY_LOG`) puis passe la main à `executing-micro-plans` pour l'exécution.
 
@@ -32,22 +35,22 @@ Un modèle ne doit jamais deviner ce qu'un outil déterministe peut prouver. L'a
 | Phase | Besoin | Outil prioritaire |
 |---|---|---|
 | **1. Explorer** | Question sémantique en langage naturel (« où est géré X ? ») | `mgrep '<question>'` (1er choix) ; `search_codebase` en repli |
-| **1. Explorer** | Voir la structure d'un fichier sans le lire en entier | `sg outline -l <lang> <fichier>` — **zéro lecture intégrale** |
+| **1. Explorer** | Voir la structure d'un fichier sans le lire en entier | `ast-grep outline -l <lang> <fichier>` — **zéro lecture intégrale** |
 | **1. Explorer** | Localiser un symbole connu ou ses appelants | `find_symbol` / `get_call_chain` (ou `code-review-graph` si présent) |
-| **1. Explorer** | Chercher une forme de code / motif syntaxique multi-lignes | `sg -p '<motif>' -l <lang>` — seul capable |
-| **1. Explorer** | Chercher un texte littéral exact | `rtk grep '<texte>' <chemin>` — **après** l'un des appels ci-dessus |
+| **1. Explorer** | Chercher une forme de code / motif syntaxique multi-lignes | `ast-grep -p '<motif>' -l <lang>` — seul capable |
+| **1. Explorer** | Chercher un texte littéral exact | Fichier connu : `rtk grep -n '<texte>' <fichier>`, directement. Dossier entier : **après** l'un des appels ci-dessus |
 | **2. Se documenter** | Doc officielle d'une librairie / SDK / framework / CLI | **Context7** (`resolve-library-id` → `query-docs`) avant tout code |
-| **2. Se documenter** | Question web factuelle ou synthèse multi-sources | `mgrep --web '<question>'` (rapide) ou `tvly research '<sujet>'` (rapport) |
+| **2. Se documenter** | Question web factuelle ou synthèse multi-sources | `mgrep --web '<question>'` |
 | **2. Se documenter** | Lire une URL connue ou un fichier local (PDF, DOCX, XLSX) | `WebFetch` (URL simple) puis `firecrawl scrape` / `firecrawl parse` |
 | **3. Cadrer** | Décision d'architecture ou invariant métier | Skill **`adr`** (`docs/adrs/NNNN-*.md`) |
 | **3. Cadrer** | Bug ou échec de test dont la cause racine est inconnue | Skill **`systematic-debugging`** (reproduire avant de corriger) |
 | **3. Cadrer** | Tâche bien bornée (1–5 fichiers, résultat attendu clair) | Skill **`micro-dev`** puis **`executing-micro-plans`** |
 | **3. Cadrer** | Fonctionnalité complexe ou besoin à clarifier | Skill **`brainstorming`** puis **`writing-plans`** |
-| **4. Modifier & Vérifier** | Réécriture structurelle répétée à travers le projet | `sg -p '<avant>' --rewrite '<après>' -l <lang>` |
+| **4. Modifier & Vérifier** | Réécriture structurelle répétée à travers le projet | `ast-grep -p '<avant>' --rewrite '<après>' -l <lang>` |
 | **4. Modifier & Vérifier** | Modification touchant auth, secrets, SQL/shell, validation | Scan **`semgrep`** obligatoire avant clôture |
 | **4. Modifier & Vérifier** | Clôture de toute tâche de code | Linter + Typecheck + Tests unitaires exécutés dans le tour même |
 
-`grep`, `rg` et `find -name` bruts sont **bloqués** par un hook tant qu'aucun appel supérieur n'a eu lieu dans le tour. Ne lis jamais un fichier en entier (> 500 lignes) pour y chercher quelque chose : localise d'abord (`sg outline`, `mgrep`, `find_symbol`), lis ensuite la plage de lignes utile.
+Les recherches larges (`grep -r`, `rg` sur un dossier, `find -name`) sont **bloquées** par un hook tant qu'aucun appel ciblé n'a eu lieu dans le tour. Ne lis jamais un fichier en entier (> 500 lignes) pour y chercher quelque chose : localise d'abord (`ast-grep outline`, `mgrep`, `find_symbol`), lis ensuite la plage de lignes utile.
 
 ## 5. Interopérabilité entre Modèles et Harnais (Claude Code ↔ Antigravity `agy` ↔ Subagents)
 - **L'état vit sur disque, jamais uniquement dans le contexte** : tout passage de relais entre deux modèles (mode Plan → mode Exécution, Claude Code ↔ `agy`, agent parent → subagent) doit s'appuyer sur un artefact écrit sur disque (`docs/micro/.../PLAN.md`, `docs/superpowers/plans/...`, `docs/adrs/...`).

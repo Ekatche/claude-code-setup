@@ -32,9 +32,10 @@ def parse_frontmatter(text):
     return out
 
 def shared_skill_names():
-    """Skills de claude/skill-sources que bootstrap.sh lie aussi côté agy."""
-    m = re.search(r"^SHARED_SKILLS=\((.*?)\)", BOOTSTRAP.read_text(), re.S | re.M)
-    return m.group(1).split() if m else []
+    """Skills de claude/skill-sources que bootstrap.sh lie : les partagées
+    (aussi côté agy) et celles réservées à Claude Code."""
+    lists = re.findall(r"^(?:SHARED|CLAUDE_ONLY)_SKILLS=\((.*?)\)", BOOTSTRAP.read_text(), re.S | re.M)
+    return [name for body in lists for name in body.split() if not name.startswith("#")]
 
 def main():
     errors = []
@@ -78,7 +79,7 @@ def main():
         print("FAIL:", e)
     if errors:
         return 1
-    print(f"PASS: test-skills-gemini ({len(dirs)} skills agy, {len(shared)} partagées)")
+    print(f"PASS: test-skills-gemini ({len(dirs)} skills agy, {len(shared)} liées depuis skill-sources)")
     return 0
 
 if __name__ == "__main__":

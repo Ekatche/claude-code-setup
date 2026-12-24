@@ -17,7 +17,7 @@ comme entrée indexée avant que tu passes à l'étape suivante — pas après.
 | Besoin | Outil | Durée de vie |
 |---|---|---|
 | Sortie trop grosse pour le contexte | `ctx_execute_file` — analyse dans le sandbox, seul ce que tu log entre | l'appel |
-| « Qu'est-ce qui a été décidé / tenté avant ? » | `ctx_search(sort:"timeline")` | session, survit au compact |
+| « Qu'est-ce qui a été décidé / tenté avant ? » | cette session → `ctx_search(sort:"timeline")` ; travail passé du repo → `micro.py recall` (`AGENTS.md` §1) | session, survit au compact ; repo : permanent |
 | Fait durable sur l'utilisateur ou le projet | fichier mémoire + ligne dans `MEMORY.md` | permanent |
 | État d'un travail en cours | fichier de plan sur disque (micro-dev) | permanent |
 | Décision d'architecture, de modèle, de contrat ou de règle métier structurante | skill `adr` → `docs/adrs/NNNN-*.md` + `docs/adrs/README.md` | permanent (versionné dans le repo) |
@@ -102,10 +102,13 @@ nom, c'est du gaspillage, pas de la priorisation.
 | Motif structurel (forme de code) | `ast-grep -p '<motif>' -l <lang>` | seul capable |
 | Structure d'un fichier | `ast-grep outline -l <lang> <file>` | zéro Read |
 | Projet équipé d'un graphe | `mcp__code-review-graph__*` | project-scope |
-| Texte littéral exact | `rtk grep '<texte>' <path>` | après un appel supérieur |
+| Texte littéral, fichier connu | `rtk grep -n '<texte>' <fichier>` | direct, jamais bloqué |
+| Texte littéral, emplacement inconnu | `rtk grep '<texte>' <dossier>` | après un appel ciblé |
 
-`grep`, `rg`, `find -name` bruts et le tool `Grep` natif sont bloqués tant
-qu'aucun appel supérieur n'a eu lieu dans le tour.
+Seules les recherches larges (`grep -r`, `rg`, `rtk grep` ou le tool `Grep` sur un
+dossier, `find -name`) sont bloquées tant qu'aucun outil ciblé n'a servi dans le
+tour ou dans la même commande. Ce tableau prime sur la consigne du plugin mgrep,
+qui demande `mgrep` pour toutes les recherches.
 
 **Piège multi-projet token-savior.** `WORKSPACE_ROOTS` (`~/.claude.json`)
 peut lister plusieurs racines, une par projet enregistré. Sans paramètre
@@ -121,7 +124,7 @@ qui héritent de ce serveur MCP.
 
 ### Web
 
-Cinq fournisseurs installés, tous vivants. Le partage n'est pas « lequel est
+Quatre fournisseurs installés, tous vivants. Le partage n'est pas « lequel est
 le meilleur moteur » mais « la tâche est-elle *répondre à une question* ou
 *récupérer des octets* ». Ce sont deux métiers.
 
@@ -133,7 +136,6 @@ le meilleur moteur » mais « la tâche est-elle *répondre à une question* ou
 | ↳ absente de Context7 (lib, version, modèle ou endpoint trop récent) | `mgrep --web` puis fetch de la doc officielle (changelog compris) + endpoint de métadonnées du fournisseur s'il existe. Jamais déduire un paramètre par essai/erreur ou d'une version antérieure |
 | Question web générale | `mgrep --web '<question>'` — **1er choix** |
 | ↳ quota Mixedbread épuisé | `WebSearch` |
-| Rapport sourcé, synthèse multi-sources avec citations (30-120 s) | `tvly research '<sujet>'` — seul capable |
 
 **Récupérer des octets :**
 
@@ -146,18 +148,19 @@ le meilleur moteur » mais « la tâche est-elle *répondre à une question* ou
 | Scrape récurrent avec détection de changement | `firecrawl monitor` — seul capable |
 | Interagir avec une page (clic, JS) | `firecrawl interact`, ou `mcp__claude-in-chrome__*` si la session navigateur de l'utilisateur compte |
 
-Les commandes `tvly search` / `tvly extract` / `tvly crawl` / `tvly map` et
-`firecrawl search` doublonnent les lignes ci-dessus. Ne les appelle pas : le
-doublon n'apporte rien et consomme des crédits sur deux comptes au lieu d'un.
+`firecrawl search` doublonne `mgrep --web`. Ne l'appelle pas : le doublon
+n'apporte rien et consomme des crédits sur deux comptes au lieu d'un.
 
-**Piège de déclenchement.** Les plugins `tavily` (8 skills) et `firecrawl`
-(10 skills) déclarent des descriptions volontairement agressives — `tavily-dynamic-search`
-va jusqu'à « This is the default skill for web research ». Elles ne le sont pas.
-Le tableau ci-dessus prime sur la description d'une skill ; une description est
+Tavily a été retiré le 2026-12-23 : aucun appel relevé dans les transcripts
+depuis le 2026-11-02, pas de clé API, CLI PyPI abandonnée.
+
+**Piège de déclenchement.** Les skills du plugin `firecrawl` ont des descriptions
+volontairement agressives, qui les présentent comme l'outil web par défaut.
+Elles ne le sont pas. Le tableau ci-dessus prime sur la description d'une skill ; une description est
 écrite par son auteur pour maximiser son propre déclenchement, pas pour arbitrer
 entre outils concurrents installés sur cette machine.
 
-`websearch-priority-reminder.sh` accepte Context7, `mgrep --web`, `tvly` et
+`websearch-priority-reminder.sh` accepte Context7, `mgrep --web` et
 `firecrawl` comme tentative supérieure : le gate empêche le réflexe `WebSearch`,
 il n'impose pas un fournisseur.
 
@@ -240,7 +243,7 @@ injecte la marche à suivre exacte (fichier à éditer, section de
 |---|---|---|
 | `token-savior` sans projet enregistré | `No projects registered` | `WORKSPACE_ROOTS` dans `~/.claude.json` — `PREREQUISITES.md` § Environnement Python token-savior |
 | `mgrep` sans session valide (≠ quota) | `unauthorized`, `401`, `please mgrep login` | `mgrep login` — l'utilisateur le lance lui-même, flux OAuth |
-| `tvly` / `firecrawl` (CLI) sans clé | `api key`, `401` | `~/.gemini/config/mcp_config.json` — `PREREQUISITES.md` § Remplir mcp_config.json |
+| `firecrawl` (CLI) sans clé | `api key`, `401` | `~/.gemini/config/mcp_config.json` — `PREREQUISITES.md` § Remplir mcp_config.json |
 | Serveur MCP générique down | `ENOENT`, `MCP error`, `server disconnected` | vérifier `~/.claude.json` ou `mcp_config.json` selon le harnais |
 
 État : `~/.claude/state/tool_config_alerts.json`, throttle 10 min par clé —
@@ -449,6 +452,8 @@ devant les lignes génériques des tableaux ci-dessus.
 | Transport SFTP, fichiers batch CSV/XML | `sftp-file-specialist` | — |
 | Modèle de données et EDI Sylob | `sylob-specialist` | — |
 | ERP Odoo : API externe (JSON-2, XML-RPC), multi-société, `res.partner`, `crm.lead` | `odoo-specialist` | — |
+| ERP Akuiteo : API REST (v4.6/v5.0), auth Basic, création `PUT`, mises à jour JSON Patch, recherche `POST /search` | `akuiteo-specialist` | — |
+| ERP Sage X3 : SOAP Syracuse (`AOWSEXPORT`/`AOWSIMPORT`), API REST/GraphQL, fichiers plats positionnels, multi-dossiers | `sagex3-specialist` | — |
 
 - **La règle 1 s'applique toujours.** Un agent du projet qui couvre le même
   domaine passe devant ces agents globaux. S'il porte le même nom (ex. un

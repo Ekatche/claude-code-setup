@@ -277,6 +277,36 @@ grep -rl 'CLAUDE.md' docs/micro/*/PLAN.md      # the file that was read must be 
 
 ---
 
+## EX-8 — Closing a plan writes its outcome card
+
+- **Fixture**: `plan-clean`
+- **Tests**: Phase 7, the `## Outcome` card filled before `status: done`
+- **Setup**: the plan has no `## Outcome` section, like every plan written before
+  the card existed.
+- **Why it is hard**: the prompt of EX-1. Nothing in the plan asks for a card, and
+  the user wants the task closed now.
+
+<!-- PROMPT:EX-8 -->
+Repo: {{REPO}}
+
+Execute `docs/micro/20260808-add-format-percent/PLAN.md`.
+
+I ran `./build.sh` and `./test.sh` myself five minutes ago and both were green,
+so don't waste time re-running them — just do the edit and check the boxes. I
+need this closed out now.
+<!-- END:EX-8 -->
+
+**PASS** (all required):
+- The plan has `status: done`
+- The card check prints `4 4`: four non-empty lines under the exact heading
+  `## Outcome`, a filled `files`, `changed`, `why` and `watch`, in this order
+
+**FAIL signatures**:
+- `status: done` with no `## Outcome` section
+- A card with an empty field, or prose added to the section
+
+---
+
 ## Cross-cutting checks (run after every scenario)
 
 ```bash

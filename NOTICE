@@ -25,6 +25,18 @@ ux-researcher.md — are adapted from:
 The tools list and the orchestration-protocol section were rewritten to match
 this repository's own tooling; the technical checklists were kept.
 
+The skill under claude/skill-sources/claude-automation-recommender/ is a
+modified fork of the skill of the same name from:
+
+  anthropics/claude-plugins-official, plugin claude-code-setup 1.0.1
+  Copyright Anthropic, PBC
+  Apache License 2.0 (full text in that skill's LICENSE file)
+
+Changes made here: SKILL.md rewritten around an inventory of the installed
+automations, evidence and priority for each recommendation, and a fixed report
+format; reference files rewritten from facts checked against the official
+documentation; scripts/inventory.py and the eval set added.
+
 --- MIT License ---
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

@@ -68,16 +68,15 @@ Fix : 'mgrep login' est un flux OAuth interactif — l'utilisateur doit le lance
 Ne pas échouer silencieusement : préviens l'utilisateur, propose d'attendre qu'il se connecte, puis reprends la recherche avec mgrep."
 fi
 
-# 3. tvly / firecrawl (CLI) : clé API absente ou invalide
-if [ -z "$key" ] && echo "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*(tvly|firecrawl)([[:space:]]|$)' \
+# 3. firecrawl (CLI) : clé API absente ou invalide
+if [ -z "$key" ] && echo "$cmd" | grep -qE '(^|&&|;|\|\|)[[:space:]]*firecrawl([[:space:]]|$)' \
    && echo "$resp" | grep -qiE 'api key|unauthorized|401|invalid.*key|missing.*key'; then
-  tool_cli=$(echo "$cmd" | grep -oE '(tvly|firecrawl)' | head -1)
-  key="cli-${tool_cli}"
-  msg="⚠ ${tool_cli} : clé API absente ou invalide.
+  key="cli-firecrawl"
+  msg="⚠ firecrawl : clé API absente ou invalide.
 
-Fix : clé personnelle à renseigner dans ~/.gemini/config/mcp_config.json — voir PREREQUISITES.md § 'Remplir mcp_config.json' (placeholders <TAVILY_API_KEY> / <FIRECRAWL_API_KEY>).
+Fix : clé personnelle à renseigner dans ~/.gemini/config/mcp_config.json — voir PREREQUISITES.md § 'Remplir mcp_config.json' (placeholder <FIRECRAWL_API_KEY>).
 
-Ne pas échouer silencieusement : demande à l'utilisateur s'il a déjà un compte ${tool_cli} et une clé, propose de l'aider à ouvrir/éditer le fichier de config."
+Ne pas échouer silencieusement : demande à l'utilisateur s'il a déjà un compte firecrawl et une clé, propose de l'aider à ouvrir/éditer le fichier de config."
 fi
 
 # 4. Serveur MCP générique down ou mal configuré

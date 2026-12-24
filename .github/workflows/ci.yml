@@ -14,7 +14,11 @@ jobs:
         run: |
           ./scrub-check.sh claude gemini manifest.json README.md PREREQUISITES.md \
             tests/test-scrub-check.sh tests/test-hooks-claude.sh \
-            tests/test-hooks-gemini.sh tests/test-agents.py tests/test-skills-gemini.py
+            tests/test-hooks-gemini.sh tests/test-agents.py tests/test-skills-gemini.py \
+            tests/test-references.py tests/test-router.py freshness-check.py \
+            tests/test-inventory.py tests/test-cartographie-scripts.py \
+            tests/test-usage.py tests/test-sync-template.py tests/test-micro.py \
+            tests/micro_world.py tests/test-micro-hook.py
 
       - name: Test de scrub-check lui-même
         run: bash tests/test-scrub-check.sh
@@ -30,3 +34,33 @@ jobs:
 
       - name: Skills agy
         run: python3 tests/test-skills-gemini.py
+
+      - name: Références des skills et agents
+        run: python3 tests/test-references.py
+
+      - name: Routeur de projet
+        run: python3 tests/test-router.py
+
+      - name: Inventaire des automatisations
+        run: python3 tests/test-inventory.py
+
+      - name: Usage des skills et agents
+        run: python3 tests/test-usage.py
+
+      - name: Rappel des plans micro-dev
+        run: python3 tests/test-micro.py
+
+      - name: Hook de balayage micro-dev
+        run: python3 tests/test-micro-hook.py
+
+      - name: Scripts de cartographie
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet 'markdown>=3.5'
+          "$RUNNER_TEMP/venv/bin/python" tests/test-cartographie-scripts.py
+
+      - name: Gabarit de synchro
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv-venv"
+          "$RUNNER_TEMP/uv-venv/bin/pip" install --quiet 'uv==0.12.1'
+          PATH="$RUNNER_TEMP/uv-venv/bin:$PATH" python3 tests/test-sync-template.py

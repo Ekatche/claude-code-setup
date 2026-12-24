@@ -8,8 +8,7 @@ Section headings are a contract: `executing-micro-plans` reads them by name, pos
 
 ```markdown
 ---
-task: <one-line description of what this task achieves>
-description: <keyword-dense one-liner for grep/mgrep search: symptom, files/area, library or API names>
+task: <what this task achieves, in one line>
 status: planned
 created: <YYYY-MM-DD>
 ---
@@ -18,6 +17,7 @@ created: <YYYY-MM-DD>
 
 ## Context
 - Existing code checked: <what was found — files, functions, imports scanned>
+- Past plans checked: <slug — what applies, from its watch line> / none
 - Fresh info looked up: <library/API/CLI documentation consulted, or "n/a">
 - Git status checked: clean / <uncommitted state found and how it was handled>
 
@@ -55,6 +55,12 @@ created: <YYYY-MM-DD>
 - Security surface touched: no / yes (semgrep run: pass/fail)
 - Verdict: ✅ DONE / ⚠️ BLOCKED (<reason>)
 
+## Outcome
+- files:
+- changed:
+- why:
+- watch:
+
 ## Execution Log
 (append-only, filled by executing-micro-plans: `<UTC timestamp> | <harness> | step N | <state> | <evidence>`)
 
@@ -78,6 +84,15 @@ Every item is one of two things: an **exact command a shell can run**, or `n/a` 
 
 The wrapper row is the one that breaks cross-harness execution: a plan whose commands only run on one machine cannot be picked up anywhere else. The last row is the one that silently drops work: `n/a` is reserved for a **tool this project does not have**, never for a requirement that is awkward to measure. A quality requirement the user stated — visible focus, mobile layout, no inline styles, prose out of monospace, docstrings present — is usually one `grep -c` from binary, and it must appear here or nothing will check it.
 
+## Writing the Outcome
+
+A new plan ships the four labels empty. `executing-micro-plans` fills them when the plan closes as `done`, from the diff it just read. A `blocked` plan has no card. Four fields, one line each, in this order, in English, nothing else in the section:
+
+- `files`: real repo-relative paths in backticks, separated by commas; a folder ends with `/`. More than six files: name the folders, never the repo root.
+- `changed`: what is different now, in one sentence.
+- `why`: the reason for the change, in one sentence.
+- `watch`: what the next person who changes these files must know (a trap, a constraint, a deviation from the plan), or `nothing`.
+
 ## Pre-execution checklist
 
 - [ ] `Surgical Scope` lists real file paths, not placeholders
@@ -85,10 +100,9 @@ The wrapper row is the one that breaks cross-harness execution: a plan whose com
 - [ ] No `Definition of Done` command depends on a machine-local wrapper
 - [ ] Every requirement the user stated has its own `Definition of Done` item with a command — none left in prose, none turned into a bare `n/a`
 - [ ] `Symbols replaced` lists every symbol that must be deleted before done
+- [ ] `Past plans checked` names each past plan that applies, or says `none` after a recall
 - [ ] `Simpler Alternative Considered` is filled — a real option or "none"
 - [ ] The last step is the teardown step, and it names the symbols to scan
 - [ ] `## Execution Log` and `## Notes` sections exist, even if empty
 - [ ] No touched file is on the security surface, or the plan accounts for it (see SKILL.md § Security Notes)
 - [ ] The user approved this plan
-- [ ] `description` is keyword-dense (symptom, files/area, library/API), not a restatement of `task`
-- [ ] A line for this plan is appended to `docs/micro/INDEX.md` at hand-off (see SKILL.md § Plan Index)
