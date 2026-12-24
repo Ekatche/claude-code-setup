@@ -51,6 +51,12 @@ Documenting `scaffold.py` only in `README.md`. Rejected: agents do not reliably 
 - Security surface touched: yes (`bootstrap.sh` symlink setup, skill guards against secret/`apply` defaults — `test-scrub-check.sh` PASS, `scrub-check.sh` exit 0)
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/sync-new-project/SKILL.md`, `claude/skill-sources/sync-new-project/evals/evals.json`, `bootstrap.sh`, `README.md`
+- changed: a sync-new-project skill, linked for Claude Code and Antigravity, scaffolds a new sync project through scaffold.py with name, empty-folder and dry_run guards
+- why: without the skill, agents rebuilt their own stack, accepted a non-empty folder and offered one-off data repair scripts
+- watch: bootstrap.sh links it through SHARED_SKILLS, and the skill must keep using scaffold.py and leaving SYNC_WRITE_MODE at dry_run
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-23T22:14Z | antigravity | step 1 | started

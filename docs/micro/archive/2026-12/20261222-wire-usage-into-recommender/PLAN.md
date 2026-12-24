@@ -102,6 +102,12 @@ Prompt, in French, casual: asks which agents and skills would fit the way the pr
 - Security surface touched: yes — `make-transcripts.py` builds a file path under the fixture folder, and `SKILL.md` sets what the recommender may read of the session transcripts (semgrep run: pass, `p/python`, exit 0)
 - Verdict: ✅ DONE, with one Definition of Done item not met and accepted by the user: regression `rec-python-bare` 10 of 11
 
+## Outcome
+- files: `claude/skill-sources/claude-automation-recommender/SKILL.md`, `claude/skill-sources/claude-automation-recommender/evals/evals.json`, `claude/skill-sources/automation-tests/make-fixture.sh`, `claude/skill-sources/automation-tests/make-transcripts.py`
+- changed: claude-automation-recommender runs usage.py on the current project and bases skill and subagent recommendations on its counts, without opening transcripts
+- why: the user wanted recommendations that match how the project is really used
+- watch: the report's Usage line still copies the usage.py window line, which holds the absolute project path, and the rec-python-bare eval passed 10 of 11 at close
+
 ## Execution Log
 - 2026-12-22T13:48Z | claude-code | step 1 | started
 - 2026-12-22T13:49Z | claude-code | step 1 | done | fixture python-api-used exit 0; usage.py exit 0 prints general-purpose | 18 | 7, alembic | 22 | 8, uv run | 30 | 9, never used adr/security-auditor/python-pro, 9 transcripts, 0 problems; python-api exit 0 without projects folder; make-fixture.sh 475 lines, make-transcripts.py 111

@@ -51,6 +51,12 @@ Leaving `"source"` and the minor `deals.py` / `hubspot_send.py` gaps as known li
 - Security surface touched: yes (`lib/mapping.py`, `lib/hubspot_send.py`, `lib/hubspot.py`, `flows/from_hubspot/deals.py` — `semgrep scan --config auto --quiet` exit 0)
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/sync-new-project/template/`, `docs/superpowers/specs/2026-12-23-sync-template-simple-design.md`
+- changed: the mapping key source became erp, the deals flow isolates bad records and logs refusals in dry run, HubSpot 423/477 are retried and the image creates its var folders
+- why: the simple template had naming leftovers, bugs in deals.py and gaps in HubSpot retry handling
+- watch: a mapping key must hold exactly "erp" and "hubspot", and tests/test-sync-template.py caps the template at 1150 code lines and 350 test lines
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-23T22:07Z | antigravity | step 1 | started

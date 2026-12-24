@@ -60,6 +60,12 @@ Only adding `python3 tests/test-references.py` to Étape 6 and letting its failu
 - Security surface touched: no — skill text, eval scenarios, a fixture script that copies files into a path it is given
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/sync-new-specialist/SKILL.md`, `claude/skill-sources/sync-new-specialist/evals/evals.json`, `claude/skill-sources/automation-tests/make-fixture.sh`
+- changed: sync-new-specialist registers a global agent in claude/CONTEXT.md and claude/freshness.json, routes a project-local one with router.py, and the fixtures copy the working tree
+- why: specialists created with the skill were missing from the routing table that the reference test now requires
+- watch: make-fixture.sh copies uncommitted files too but not ignored ones such as scrub-patterns.local, and it is close to the 500-line cap
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-22T09:26Z | claude-code | step 1 | started

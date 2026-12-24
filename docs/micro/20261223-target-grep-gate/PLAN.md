@@ -46,6 +46,12 @@ Allow every `rtk grep`, as the Gemini hook does. Rejected: searches over a whole
 - Security surface touched: yes, the hook parses command text (semgrep security-audit and secrets: pass; a test proves the text is never executed)
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/hooks/`, `gemini/`, `claude/agents/`, `claude/CONTEXT.md`, `claude/skill-sources/`, `tests/`
+- changed: the search gate blocks only broad searches (greps of named files and commands that also run ast-grep or mgrep pass), its messages are shorter and the written search rules use ast-grep instead of sg
+- why: most denied greps targeted files already named or already came with a superior search tool
+- watch: block-grep-search.sh parses untrusted command text: never execute it and keep the `|| echo broad` fallback; the agy gate keeps its own rule, and the shared search rule is copied into many agent files
+
 ## Execution Log
 - 2026-12-23T22:28Z | claude-code | step 1 | done | `bash tests/test-block-grep-search.sh` exit 1 on the old hook, 13 failures as intended
 - 2026-12-23T22:28Z | claude-code | step 2 | started

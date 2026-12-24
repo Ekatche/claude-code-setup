@@ -64,6 +64,12 @@ created: 2026-12-22
 - Security surface touched: yes (semgrep run: pass — `semgrep scan --config p/python --metrics off --error` exit 0, same as the baseline)
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/cartographie/scripts/`, `claude/skill-sources/claude-automation-recommender/scripts/inventory.py`, `tests/`, `.github/workflows/ci.yml`, `README.md`
+- changed: mermaid-cli runs from a temporary folder, the PDF export escapes raw HTML under a Content-Security-Policy without Chrome --no-sandbox, and the inventory redacts hook commands and URLs
+- why: a security review found an npx search path inside the mapped project, HTML injection in the PDF export and hook handlers printed verbatim
+- watch: raw HTML and non-data images of a map do not render in the PDF on purpose, --no-sandbox stays only in the mermaid-cli config of check_map.py, and redaction misses a short secret passed as a bare word
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-22T10:31Z | claude-code | step 1 | started

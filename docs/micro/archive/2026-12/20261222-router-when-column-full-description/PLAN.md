@@ -46,6 +46,12 @@ none — request is already the minimal change
 - Security surface touched: no
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/claude-automation-applier/scripts/router.py`, `tests/test-router.py`
+- changed: the routing block shows the whole description on one line, cut at a word boundary near 240 characters, instead of the first sentence
+- why: descriptions often give their trigger in the second sentence, which the table lost
+- watch: any change to how a cell is rendered, MAX_WHEN included, makes --check report existing project blocks as stale until router.py rewrites them
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-22T09:18Z | claude-code | step 1 | started

@@ -57,6 +57,12 @@ A line of prose in the skill ("update the project's CLAUDE.md"). Rejected: that 
 - Security surface touched: no — skill text, a grader, eval assertions
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/claude-automation-applier/SKILL.md`, `claude/skill-sources/automation-tests/grade_applier.py`, `claude/skill-sources/claude-automation-applier/evals/evals.json`
+- changed: after a project-scope subagent, skill or command, claude-automation-applier runs router.py and adds an instruction file line to its receipt
+- why: router.py existed and nothing called it, so an applied agent or skill was not routed
+- watch: the applier only suggests claude-md-improver under Pending and never runs it, and a routing row written by hand is what --check rejects
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-22T09:24Z | claude-code | step 1 | started

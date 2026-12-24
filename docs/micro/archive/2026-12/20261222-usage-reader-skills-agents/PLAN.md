@@ -57,6 +57,12 @@ A one-off count typed in the chat. Rejected: the question comes back every month
 - Security surface touched: yes (semgrep run: pass — `semgrep scan --config p/python --metrics off --error` exit 0)
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/claude-automation-recommender/scripts/usage.py`, `tests/test-usage.py`, `.github/workflows/ci.yml`, `README.md`
+- changed: usage.py counts the skills, agents, slash commands and shell tools that session transcripts show were used, and lists the installed skills and agents never used
+- why: nothing showed what is really used, so neither removals nor per-project recommendations had evidence
+- watch: transcripts can hold secrets, so keep the output to names and counts; the window cannot exceed transcript retention and subagent calls are excluded by default
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-22T11:50Z | claude-code | step 1 | started

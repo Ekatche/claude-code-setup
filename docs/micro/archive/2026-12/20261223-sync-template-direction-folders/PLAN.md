@@ -48,6 +48,12 @@ A direction prefix in the file names (`flows/to_hubspot_companies.py`), no folde
 - Security surface touched: no
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/sync-new-project/template/`, `tests/test-sync-template.py`, `docs/superpowers/specs/2026-12-23-sync-template-simple-design.md`
+- changed: the template's flows and mappings sit in one folder per direction, to_hubspot and from_hubspot, and flow names carry the direction
+- why: the user wanted each flow's direction, seen from HubSpot, to show in its folder and name
+- watch: the flow name is the module path run by make and names the cursor and rejects files, so renaming a flow loses its cursor until a run with --since
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-23T22:01Z | claude-code | step 1 | started

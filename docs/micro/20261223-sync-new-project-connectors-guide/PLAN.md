@@ -47,6 +47,12 @@ Adding generic REST/SOAP/SQL/warehouse client modules to the template. Rejected:
 - Security surface touched: no (documentation and evals only; `scrub-check.sh` exit 0)
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/sync-new-project/SKILL.md`, `claude/skill-sources/sync-new-project/template/README.md`, `claude/skill-sources/sync-new-project/evals/evals.json`
+- changed: the sync-new-project skill now triggers for API, SQL database and data warehouse sources too, and it and the template README say how to adapt the scaffolded project to them
+- why: the description only named CSV/SFTP, so agents could miss the skill for other kinds of source and had no adaptation guidance
+- watch: the template covers scheduled polling only (one scheduler worker, JSON cursors); real-time webhooks or several workers need an HTTP receiver and Postgres, so do not present them as supported
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-23T22:50Z | antigravity | step 1 | started

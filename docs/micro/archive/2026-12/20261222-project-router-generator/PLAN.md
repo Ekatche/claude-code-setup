@@ -61,6 +61,12 @@ Letting the applier write the table by hand each time, guided by prose. Rejected
 - Security surface touched: no — the script reads frontmatter and rewrites one marked block of a Markdown file inside the project path it is given
 - Verdict: ✅ DONE
 
+## Outcome
+- files: `claude/skill-sources/claude-automation-applier/scripts/router.py`, `tests/test-router.py`, `.github/workflows/ci.yml`, `README.md`
+- changed: router.py writes a marked routing block of a project's agents, skills and commands into its instruction file, and --check reports a stale block
+- why: the routing table of a project was only a prose reminder that nothing wrote or checked
+- watch: the script owns only the text between its markers, and commands in subfolders of .claude/commands/ are not listed
+
 ## Execution Log
 (append-only, filled by executing-micro-plans)
 - 2026-12-22T09:12Z | claude-code | step 1 | started
