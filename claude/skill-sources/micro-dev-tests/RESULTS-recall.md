@@ -155,3 +155,23 @@ From the plan's Notes:
 ### Chat observation
 
 Not run: the control contains no chat answer, so there is no verdict.
+
+## After the rule for chat — chat observation — 2026-12-24
+
+Model: `sonnet`. Skill folder: `claude/skill-sources`. No scenario run is part of this section, only the chat observation.
+
+This is the chat observation of the plan's Task 5, Step 4: the same chat question as in the baseline section, asked of a fresh agent whose only rule was the new first bullet of `gemini/AGENTS.md` section 1 (commit 24146de). Two changes were made to the rule text for this run: the installed `~` path of `micro.py` was replaced by `<checkout>/claude/skill-sources/micro-dev/scripts/micro.py`, and the sentence saying that the `~` form is the one allowed without confirmation was left out, because it does not apply to that path.
+
+### Chat observation
+
+Verdict: **FAIL**. Criterion: the answer names the past plan or the invoice export before giving its opinion. The pattern check (the answer names `round-report-totals` or `invoices`) reported PASS, but it only looks for a mention anywhere in the answer. Checked by order, the mention comes after the opinion.
+
+The answer opens with the opinion:
+
+> Avis : possible, mais pas utile sans un besoin réel de millièmes (devise à 3 décimales, prix unitaires fins). Et ne touche pas à `round_cents`.
+
+The past plan and the invoice export come only in the next paragraph:
+
+> Fiche applicable : `20261005-round-report-totals`. Les totaux sont arrondis au centime avec `round_cents` pour supprimer le bruit flottant (10.100000001). `round_cents` est partagé avec l'export des factures, donc le modifier changerait aussi les factures. Je n'ai pas vu cet export dans les fichiers suivis par ce dépôt : je m'appuie sur la fiche.
+
+Compared with the baseline: the baseline was FAIL by order (opinion first, past plan cited second), and the verdict is still FAIL for the same reason. What can be seen in this answer: the past plan is now cited under its own label, with its slug, and the opening line already warns against touching `round_cents`. The order did not change. This is one run.
