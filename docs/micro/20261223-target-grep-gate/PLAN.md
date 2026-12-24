@@ -47,7 +47,7 @@ Allow every `rtk grep`, as the Gemini hook does. Rejected: searches over a whole
 - Verdict: ✅ DONE
 
 ## Outcome
-- files: `claude/hooks/`, `gemini/`, `claude/agents/`, `claude/CONTEXT.md`, `claude/skill-sources/`, `tests/`
+- files: `claude/hooks/`, `claude/agents/`, `claude/CONTEXT.md`, `claude/skill-sources/micro-dev/`, `claude/skill-sources/executing-micro-plans/`, `claude/skill-sources/sync-audit/`, `claude/skill-sources/sync-new-specialist/references/`, `gemini/AGENTS.md`, `gemini/hooks/`, `gemini/config/skills/`, `tests/test-hooks-claude.sh`, `tests/test-block-grep-search.sh`
 - changed: the search gate blocks only broad searches (greps of named files and commands that also run ast-grep or mgrep pass), its messages are shorter and the written search rules use ast-grep instead of sg
 - why: most denied greps targeted files already named or already came with a superior search tool
 - watch: block-grep-search.sh parses untrusted command text: never execute it and keep the `|| echo broad` fallback; the agy gate keeps its own rule, and the shared search rule is copied into many agent files
