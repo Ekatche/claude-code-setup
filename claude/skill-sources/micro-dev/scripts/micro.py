@@ -23,6 +23,9 @@ import subprocess
 import sys
 import tempfile
 
+# No __pycache__ in the skill folder: a .pyc holds an absolute path of this machine.
+sys.dont_write_bytecode = True
+
 from micro_cards import Card, load_cards, parse_digest, parse_plan, read_lines
 
 ROOT = pathlib.Path("docs/micro")

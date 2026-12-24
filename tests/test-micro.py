@@ -13,8 +13,8 @@ import tempfile
 
 sys.dont_write_bytecode = True  # no __pycache__ next to the tests
 
-from micro_world import (A, B, C, LATE, U, commit_all, compact, digest, git, load_module, month, next_line,
-                         old_month, outcome, plan, recover, run, tree, world)
+from micro_world import (A, B, C, LATE, U, commit_all, compact, digest, git, hook_worlds, load_module,
+                         month, next_line, old_month, outcome, plan, recover, run, run_hook, tree, world)
 
 
 def case_recall_by_file_ranks_and_caps():
@@ -311,6 +311,19 @@ def case_compact_keeps_an_ignored_link_to_a_plan():
         assert link.is_symlink() and tree(outside) == before
         assert [path.name for path in (archive / old).iterdir()] == [LINK]
         assert LINK not in (archive / f"{old}.md").read_text(encoding="utf-8")
+
+
+def case_hook_reports_only_what_can_be_compacted():
+    with hook_worlds() as (apps, config, home, bare):
+        before = [tree(app) for app in apps]
+        runs = [run_hook(app, config, home) for app in apps] + [run_hook(apps[1], config, home, bare)]
+        assert all(done.returncode == 0 and not done.stderr for done in runs), [done.stderr for done in runs]
+        untracked, committed, no_repository, no_python = [done.stdout for done in runs]
+        assert untracked == "" and no_repository == "" and no_python == ""
+        assert len(committed.splitlines()) == 1 and committed.startswith("micro-dev — 1 ")
+        assert 'micro.py" compact`' in committed and 'micro.py" compact --apply`' in committed
+        assert [tree(app) for app in apps] == before
+        assert not list(home.rglob("micro_cards*.pyc"))
 
 
 def main() -> int:

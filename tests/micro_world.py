@@ -2,15 +2,20 @@
 import contextlib
 import datetime
 import importlib.util
+import json
 import os
 import pathlib
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "claude" / "skill-sources" / "micro-dev" / "scripts" / "micro.py"
+HOOK = ROOT / "claude" / "hooks" / "micro-archive-sweep.sh"
+# Everything the hook may call, without python3.
+NO_PYTHON = ("bash", "git", "jq", "cat", "grep", "head", "sed", "date", "mkdir", "mv", "mktemp", "dirname")
 # The machine's own git settings (ignore file, hooks, signing) must not reach the throwaway repositories.
 os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 # The three closed plans of the old month, the one never committed, and the one closed late.
@@ -146,3 +151,36 @@ def compact(app, archive, old) -> tuple[str, str]:
     """Apply the compaction; return what it printed and the digest it wrote."""
     out = run(app, "compact", "--apply").stdout
     return out, (archive / f"{old}.md").read_text(encoding="utf-8")
+
+
+@contextlib.contextmanager
+def hook_worlds():
+    """Yield (worlds, config folder, HOME, PATH folder without python3) for the session hook.
+
+    The old month holds, in turn: only an untracked plan, a committed done plan, a plan outside any repository.
+    """
+    old, card = month(-3), (("x.py",), "a change", "a reason", "nothing")
+    with world() as untracked, world() as committed, tempfile.TemporaryDirectory() as tmp:
+        base = pathlib.Path(os.path.realpath(tmp))
+        (untracked / ".gitignore").write_text(".DS_Store\n", encoding="utf-8")
+        commit_all(untracked)
+        plan(untracked, f"archive/{old}", U, card=card)
+        plan(committed, f"archive/{old}", A, card=card)
+        commit_all(committed)
+        plan(base / "app", f"archive/{old}", A, card=card)
+        config, home, bare = base / "cfg", base / "home", base / "bin"
+        for folder in (config / "skills", home, bare):
+            folder.mkdir(parents=True)
+        (config / "skills" / "micro-dev").symlink_to(SCRIPT.parent.parent)
+        for name in NO_PYTHON:
+            (bare / name).symlink_to(shutil.which(name))
+        yield (untracked, committed, base / "app"), config, home, bare
+
+
+def run_hook(app, config, home, path=None) -> subprocess.CompletedProcess:
+    """One session start in `app`, with an installed config folder and, optionally, another PATH."""
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(config), "HOME": str(home), "PATH": str(path or os.environ["PATH"])}
+    env.pop("PYTHONDONTWRITEBYTECODE", None)  # the script itself must not write a cache of its sibling
+    env["PYTHONPYCACHEPREFIX"] = str(home)  # where the case looks for one, whatever the skill folder already holds
+    return subprocess.run(["bash", str(HOOK)], cwd=home, input=json.dumps({"cwd": str(app)}),
+                          capture_output=True, text=True, env=env, check=False)
