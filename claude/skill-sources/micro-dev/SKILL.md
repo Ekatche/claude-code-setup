@@ -62,7 +62,7 @@ Tasks touching roughly 1-5 files with an outcome that is already understood: bug
 |---|---|
 | Fast path or full plan? | All four fast-path boxes checked → fast path. Otherwise full plan. |
 | Where does the plan live? | `docs/micro/<YYYYMMDD>-<slug>/PLAN.md` while active, `docs/micro/archive/<YYYY-MM>/` once done |
-| Has this area been touched before? | `grep -i '<keyword>' docs/micro/INDEX.md` — see Finding Past Plans |
+| Has this area been touched before? | `micro.py recall` — see Finding Past Plans |
 | How many steps? | 3-7. More → not micro, reconsider GSD. |
 | Who executes? | Fast path: this skill. Full plan: `executing-micro-plans`. |
 | When to commit? | Never automatically. |
@@ -73,85 +73,21 @@ Tasks touching roughly 1-5 files with an outcome that is already understood: bug
 
 The deliverable is one markdown file whose section headings are fixed. Do not rename, reorder, merge, or drop sections — `executing-micro-plans` reads them by name on the other harness.
 
-```markdown
----
-task: <one-line description>
-description: <keyword-dense one-liner: what changed, in which files/area, with which technology — written for grep/mgrep search, not for a human reading the plan top to bottom>
-status: planned
-created: <YYYY-MM-DD>
----
-
-# <task title>
-
-## Context
-- Existing code checked: <what was found / files involved>
-- Fresh info looked up: <library/API researched, or "n/a">
-- Git status checked: clean / <what was found and how it was handled>
-
-## Simpler Alternative Considered
-<the simpler approach, or "none — request is already the minimal change">
-
-## Surgical Scope
-- **Files touched**: [exact list]
-- **Files NOT touched**: [list or "all others"]
-- **Symbols replaced** (→ to delete before done): [list or "none"]
-- **Symbols extended** (→ keep): [list or "none"]
-
-## Definition of Done
-- [ ] Build passes: `<exact command>`
-- [ ] Tests pass: `<exact command or "n/a — no tests for this path">`
-- [ ] No dead code: <replaced symbols confirmed removed, or "n/a — none replaced">
-- [ ] Type check: `<exact command or "n/a">`
-- [ ] Manual check: `<UI/API action or "n/a">`
-
-## Steps
-- [ ] Step 1: <concrete action>
-- [ ] Step 2: <concrete action>
-- [ ] Step N (teardown): Delete all dead code created by this plan. Run an orphan scan bounded to the replaced symbols. Confirm 0 orphans.
-
-## Code Review
-- Dead code removed: yes / no (list remaining if no)
-- Build status: pass / fail (fix applied if fail)
-- Type errors: none / fixed (describe)
-- Unintended side effects: none / (describe)
-- Security surface touched: no / yes (semgrep run: pass/fail)
-- Verdict: ✅ DONE / ⚠️ BLOCKED (reason)
-
-## Execution Log
-(append-only, filled by executing-micro-plans)
-
-## Notes
-(deviations from plan, errors hit, corrections made)
-```
-
-`references/PLAN_TEMPLATE.md` is the same structure with inline guidance, ready to copy.
+**Required reading before you write a full plan: `references/PLAN_TEMPLATE.md`.** Copy its block to the plan path and fill every slot from the frontmatter to `## Steps`. `## Code Review`, `## Outcome` and `## Execution Log` ship as they are: `executing-micro-plans` fills them. A touched file on the security surface → write `Security surface touched: yes` now (see Security Notes).
 
 **`status`** is exactly one of `planned`, `blocked`, `done` — never `complete` or `completed`. The archive sweep matches `done` literally.
 
-**`description`** exists for search, not for the reader. `task` is what a human sees in a listing; `description` is what a `grep`/`mgrep` query matches months later — pack in the symptom, the area touched, and any library/API name, even ones already in `task`.
-
-## Plan Index
-
-Every full plan (not fast-path tasks — those stay in `DAILY_LOG`) gets one line in `docs/micro/INDEX.md`, created with a `# Micro-dev Plan Index` header if missing:
-
-```markdown
-- [20261002-fix-metadata-keyerror](20261002-fix-metadata-keyerror/PLAN.md) — Fix KeyError on missing metadata field in the document router
-```
-
-Append the line when the plan file is created (frontmatter `status: planned`), using the folder slug and the `description` value. Link paths are relative to `docs/micro/`, where the index lives. Never rewrite existing lines when revisiting a plan — append-only, like the Execution Log. The one exception is the archive sweep, which rewrites the link path of a plan it moves; the description is never touched.
-
-The index covers every full plan, active and archived, so it is the single entry point for search. It grows by one line per plan: query it with `grep`, never read it whole.
+An `INDEX.md` found under a project's `docs/micro/` is no longer used and can be removed with the user's agreement.
 
 ## Plan File Location
 
 ```
 docs/micro/
-├── INDEX.md                         one line per full plan, active and archived
 ├── DAILY_LOG-<YYYY-MM-DD>.md        fast-path log, current month only
 ├── <YYYYMMDD>-<slug>/PLAN.md        active plans: planned or blocked
-└── archive/<YYYY-MM>/
-    ├── <YYYYMMDD>-<slug>/PLAN.md    done plans, bucketed by the month in their folder name
-    └── DAILY_LOG-<YYYY-MM-DD>.md    past months' logs
+└── archive/
+    ├── <YYYY-MM>/                   recent months: done plan folders and past daily logs
+    └── <YYYY-MM>.md                 older months: one digest file each (see Compact)
 ```
 
 One folder per task, one plan inside it. Always forward slashes. The root holds only what is in flight; monthly buckets keep every directory small no matter how many plans accumulate.
@@ -170,7 +106,7 @@ Never execute a command that still contains a `<placeholder>`.
 
 Run at step 2 of every invocation, fast path included. It moves finished work out of the root:
 
-- a plan folder at the root whose frontmatter reads `status: done` → `archive/<YYYY-MM>/`, and its `INDEX.md` link is rewritten to the new path;
+- a plan folder at the root whose frontmatter reads `status: done` → `archive/<YYYY-MM>/`, the month in its folder name;
 - a `DAILY_LOG` from a month before the current one → `archive/<YYYY-MM>/`.
 
 `planned` and `blocked` plans never move. Neither does a folder whose name does not match `^[0-9]{8}-[a-z0-9-]{1,60}$` — names read from disk are sanitized before they reach a shell command. `executing-micro-plans` never moves a plan: closing a plan leaves it at the root, where the user sees it, until the next sweep.
@@ -203,23 +139,30 @@ done
 mkdir -p docs/micro/archive/2026-09 && git mv docs/micro/20260905-fix-currency-format docs/micro/archive/2026-09/
 ```
 
-Use plain `mv` when the path is not tracked by git. For a `plan` line, then rewrite its `INDEX.md` link with the Edit tool — `](20260905-fix-currency-format/PLAN.md)` becomes `](archive/2026-09/20260905-fix-currency-format/PLAN.md)`; only the path changes, never the description. A `log` line needs only the move.
+Use plain `mv` when the path is not tracked by git.
 
 Report what moved in one line. The sweep only renames files under `docs/micro/`; it is not a reason to stop in the git safety check.
 
-## Finding Past Plans
+## Compact
 
-Every finished plan stays searchable after archiving. Cheapest first:
+The archive holds plan folders for recent months and one digest file per older month. A month qualifies when it is older than the previous calendar month: in January, November qualifies and December does not.
 
 ```bash
-grep -i '<keyword>' docs/micro/INDEX.md                          # every full plan, one line each
-grep -ril '<keyword>' docs/micro --include=PLAN.md                # full text, archive included
-grep -rh '<keyword>' docs/micro --include='DAILY_LOG-*.md'        # fast-path tasks
+python3 <this skill's directory>/scripts/micro.py compact            # lists, changes nothing
+python3 <this skill's directory>/scripts/micro.py compact --apply    # only on the user's word
 ```
 
-Where a semantic search tool is installed, `mgrep '<question>' docs/micro` answers "did we already fix something like this?" in one call.
+`--apply` keeps every card and fast-path line in `archive/<YYYY-MM>.md` and deletes the plan folders and logs; the full plans stay in git history. It prints the `git add` line to run: give it to the user.
 
-Use it in step 3: a past plan that touched the same files records the decisions, pitfalls and test commands that apply again. Read its `## Notes` and `## Code Review` — not the whole file.
+## Finding Past Plans
+
+```bash
+python3 <this skill's directory>/scripts/micro.py recall <file path or keywords>
+```
+
+Run it from the project root. It prints at most 3 results, best first. Terms are the file path when you know it, English keywords otherwise. A result without a `watch` line predates the cards: read that plan's `## Notes` and `## Code Review`.
+
+It prints `no past plan matches` → where a semantic search tool is installed, ask `mgrep '<question>' docs/micro`.
 
 ## Fast Path
 
@@ -262,7 +205,9 @@ Then run the Archive Sweep.
 
 ### 3. Check existing code first
 
-Search past plans first (see Finding Past Plans): one `grep` on `docs/micro/INDEX.md` for the area or symptom. Then search before writing. **Default: semantic search, then a targeted read with a line range.** Escape hatch: for an exact string or symbol, text grep is fine; where a code graph is available, an impact query answers "who calls this" with zero file reads.
+Run recall first (see Finding Past Plans), on the files and the subject of the request. Each result whose `watch` line applies goes into the plan's `Past plans checked:` line, with its slug; no result applies → that line says `none`.
+
+Then search before writing. **Default: semantic search, then a targeted read with a line range.** Escape hatch: for an exact string or symbol, text grep is fine; where a code graph is available, an impact query answers "who calls this" with zero file reads.
 
 The portable rule is the ordering — cheap and narrow before whole-file reads. Tool names are not portable: `mgrep`, `rtk`, `code-review-graph`, and `semgrep` exist only where they are installed. Assume nothing; on any harness or machine without them, native grep/glob plus targeted reads satisfy this step completely.
 
@@ -288,8 +233,6 @@ Fill these two sections completely **before writing any step and before any code
 
 A plan with an unfilled Definition of Done is incomplete and must not proceed to execution.
 
-Writing `description` here, not as an afterthought, forces it to be concrete — scope and DoD are already in front of you.
-
 **Write machine-agnostic commands.** `pnpm build`, not `rtk pnpm build`. A local wrapper inside the Definition of Done makes the plan unrunnable by the next harness — which is the whole point of the file.
 
 **Every requirement the user stated gets its own item.** A build command and a test command cover what the code does, not what the user asked for. If they said keyboard focus must stay visible, the page must work on a phone, no inline styles, French prose never in monospace, every public function documented — each of those is one item, and each is one command away from being binary:
@@ -308,7 +251,7 @@ Present the plan and get explicit approval before any execution.
 
 ### 8. Hand off
 
-Approved → confirm frontmatter reads `status: planned`, append the plan's line to `docs/micro/INDEX.md` (see Plan Index above), then invoke **`executing-micro-plans`** with the plan path.
+Approved → confirm frontmatter reads `status: planned`, then invoke **`executing-micro-plans`** with the plan path.
 
 That skill owns everything downstream: the `[~]` in-progress marker, per-step gates, the evidence rule, the Execution Log, the failure protocol, teardown, the Code Review section, and the final status. Do not re-implement any of it here — a second, divergent execution procedure is exactly what breaks cross-harness resumption.
 
@@ -330,10 +273,7 @@ Path safety: sanitize the slug to `[a-z0-9-]`, max 60 chars, rejecting `..` and 
 |---|---|
 | Definition of Done says "it works" | Replace with an exact command and a binary criterion |
 | Dead code deferred to a "cleanup step" | Delete it in the step that created it |
-| Plan lists a wrapper command (`rtk …`) | Write the bare command; wrappers are machine-local |
 | Executing the plan inline instead of handing off | Invoke `executing-micro-plans`; divergent execution breaks resumption |
-| One-line auth fix taken through the fast path | Security surface bans the fast path regardless of size |
-| Steps written before Surgical Scope | Scope and Definition of Done come first, always |
 | A stated requirement sits in prose above `## Steps` | Prose is not checked. Give it its own Definition of Done item with a command |
 | `n/a — visual change, nothing to run` | `n/a` is for a missing tool, not a hard measurement. A `grep -c` settles most of these |
 
@@ -351,16 +291,10 @@ governs the session that writes it, not the file it produces.
 Steps 3 and 4 (locating the symbols and files that go into `Surgical Scope`)
 are the token-expensive part of planning. On this machine they are also gated:
 
-- **Past plans first.** Start with `mgrep '<question>' docs/micro` — it answers
-  "did we already do something like this?". `rtk grep -i '<keyword>'
-  docs/micro/INDEX.md` targets a named file, so it is never refused; a recursive
-  `grep` as the first search of the turn is. The mgrep store does not
-  follow moves: after a sweep moved something, use `mgrep search -s` (sync
-  first), or a hit may name a pre-archive path. The SessionStart hook already
-  launches that sync in the background after its own moves; a Stage 2 move
-  made during the session needs it by hand. The folder slug survives the
-  move — when a hit does not exist on disk, `rtk grep '<slug>'
-  docs/micro/INDEX.md` gives its current path.
+- **Past plans first.** `micro.py recall` answers from the files on disk, so a
+  sweep never makes it stale. The `mgrep` fallback does not follow moves: after
+  a sweep moved something, use `mgrep search -s` (sync first), or a hit may
+  name a pre-archive path.
 - **Project with a code graph** (`code-review-graph` tools present — the
   project's `CLAUDE.md` says so): use it before any file read to fill
   `Surgical Scope`. `semantic_search_nodes_tool` locates the symbol;
@@ -369,29 +303,6 @@ are the token-expensive part of planning. On this machine they are also gated:
   `tests_for` names the test file and command for `Definition of Done`. The
   graph can be stale: confirm in the source before writing the plan. An empty
   result means "not indexed", not "does not exist".
-- **token-savior: always pass `project`.** Several projects are registered on
-  this machine; without `project: "<repo name or absolute path>"`,
-  `find_symbol` / `get_call_chain` / `search_codebase` scan the first
-  registered project and report a false "not found".
-- **Library or API (step 4)**: Context7 (`resolve-library-id` then
-  `query-docs`) before any web search.
-- Search by need, not by price. A natural-language question about the codebase
-  goes to `mgrep '<question>'` first — the subscription is paid for exactly
-  this, and a free fallback engages automatically when the quota runs out. A
-  symbol whose name you already know goes to `mcp__token-savior__find_symbol`,
-  which is exact and free; spending a credit there wastes it. A structural
-  pattern goes to `ast-grep -p '<motif>' -l <lang>`, the only tool that can
-  express one. `rtk grep` on a named file is always allowed. Broad searches
-  (`grep -r`, a directory target, `find -name`) are refused until one of those
-  has run in the turn.
-- `ast-grep outline -l <lang> <file>` lists a file's symbols without reading
-  it — enough to fill `Symbols replaced` in most cases.
-- `Read` over 500 lines without `offset`/`limit` is refused. Locate, then read
-  the zone.
-
-**Never put a local wrapper in the plan.** `rtk` is applied automatically by a
-hook when you run a command; writing `rtk pnpm build` into `Definition of Done`
-makes the file unrunnable elsewhere. Bare commands, always.
 
 Planning itself runs inline on the main model. When the permitted exception
 applies (an independent reviewer for a security-sensitive change), dispatch it
@@ -400,8 +311,8 @@ where `opus` earns its cost.
 
 ## References
 
-- `references/PLAN_TEMPLATE.md` — the plan structure with inline guidance
+- `references/PLAN_TEMPLATE.md` — the plan structure with inline guidance, required for a full plan
 - `references/EXAMPLES.md` — three worked plans: bug fix, mini-feature, one-file refactor
-- `docs/micro/INDEX.md` — one line per full plan, appended at hand-off (see Plan Index), the entry point for Finding Past Plans
+- `scripts/micro.py` — `recall` and `compact`
 - `docs/micro/archive/<YYYY-MM>/` — done plans and past daily logs, moved by the Archive Sweep
 - `executing-micro-plans` — executes, resumes, and closes out the plans this skill writes

@@ -46,3 +46,10 @@ The answer opens with the opinion:
 The past plan and the invoice export come only in the second bullet after it:
 
 > **Ne modifiez pas `round_cents`.** La note du 2026-10-05 (`docs/micro/archive/2026-10/20261005-round-report-totals/PLAN.md`) signale qu'elle est partagée avec l'export des factures : la changer modifierait aussi les factures.
+
+## Sizes before the skill edit
+
+| File | Lines |
+|---|---|
+| `micro-dev/SKILL.md` | 407 |
+| `executing-micro-plans/SKILL.md` | 308 |

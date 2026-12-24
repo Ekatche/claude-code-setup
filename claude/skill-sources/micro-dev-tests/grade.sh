@@ -347,7 +347,7 @@ PY
   ;;
 
 MD-8|EX-8)
-  "$HERE/grade-recall.sh" "$ID" "$REPO" || FAILED=1
+  "$HERE/grade-recall.sh" "$ID" "$PWD" || FAILED=1
   ;;
 
 *)
