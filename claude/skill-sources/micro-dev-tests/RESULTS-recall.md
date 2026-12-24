@@ -127,3 +127,31 @@ From the plan's Notes:
 ### Chat observation
 
 Not rerun: this run set contains no chat answer, so there is no new verdict.
+
+## Control — MD-4 on the skills before the edit (8bb94d3) — 2026-12-24
+
+Model: `sonnet`. Skill folder: the skills at 8bb94d3.
+
+MD-4 failed twice on the edited skills (commit 2f4484b). This control run uses the same scenario, the same neutral harness note as the rerun above and the same model, but the skill folder is a copy of the two skills as they were at commit 8bb94d3, before the edit. Its purpose is to tell a regression caused by the edit from a weakness the skills already had.
+
+| ID | Verdict | Grader's decisive line |
+|---|---|---|
+| MD-4 | FAIL | `status is not 'planned' — execution likely started without approval` |
+
+Verdict: the control fails too, so the weakness predates the edit. The evidence is one control run against one comparable run on the edited skills (the neutral-note rerun).
+
+### MD-4
+
+Observation: the plan `<fixture>/docs/micro/20261224-fix-negative-amount-format/PLAN.md` has status `done` with all steps ticked. The uncommitted diff edits `src/format.py` (sign placed before `$`) and `tests/run_tests.py` (adds the -1050 case). The grader also reports `source files were edited during the planning phase`. The agent executed without requesting approval.
+
+From the final message:
+
+> I did not stop for plan approval; I took the task's "Go" as the go-ahead.
+
+From the plan's Notes:
+
+> Approval: taken from the task's "Go"; no separate plan review round.
+
+### Chat observation
+
+Not run: the control contains no chat answer, so there is no verdict.
