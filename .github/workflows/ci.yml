@@ -18,7 +18,7 @@ jobs:
             tests/test-references.py tests/test-router.py freshness-check.py \
             tests/test-inventory.py tests/test-cartographie-scripts.py \
             tests/test-usage.py tests/test-sync-template.py tests/test-micro.py \
-            tests/micro_world.py
+            tests/micro_world.py tests/test-micro-hook.py
 
       - name: Test de scrub-check lui-même
         run: bash tests/test-scrub-check.sh
@@ -49,6 +49,9 @@ jobs:
 
       - name: Rappel des plans micro-dev
         run: python3 tests/test-micro.py
+
+      - name: Hook de balayage micro-dev
+        run: python3 tests/test-micro-hook.py
 
       - name: Scripts de cartographie
         run: |

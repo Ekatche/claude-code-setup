@@ -80,12 +80,12 @@ report_moves() {
   echo "micro-dev — balayage d'archive : ${#moved[@]} élément(s) déplacé(s) vers docs/micro/archive/ (${moved[*]}). Renommages non commités, à inclure dans le prochain commit."
 }
 
-# Le listing ne modifie rien. Python ou script absent, échec, dernière ligne
-# inattendue : silence.
+# Le listing ne modifie rien, pas même l'index de git (GIT_OPTIONAL_LOCKS=0).
+# Python ou script absent, échec, dernière ligne inattendue : silence.
 report_compactable() {
   local script="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/micro-dev/scripts/micro.py" listing
   command -v python3 >/dev/null 2>&1 && [ -f "$script" ] || return 0
-  listing=$(cd "$cwd" 2>/dev/null && python3 "$script" compact 2>/dev/null) || return 0
+  listing=$(cd "$cwd" 2>/dev/null && GIT_OPTIONAL_LOCKS=0 python3 "$script" compact 2>/dev/null) || return 0
   [[ "${listing##*$'\n'}" =~ ^ready:\ ([1-9][0-9]*)$ ]] || return 0
   echo "micro-dev — ${BASH_REMATCH[1]} élément(s) compactable(s) dans docs/micro/archive/. Liste : \`python3 \"$script\" compact\` ; sur accord de l'utilisateur seulement : \`python3 \"$script\" compact --apply\`."
 }
