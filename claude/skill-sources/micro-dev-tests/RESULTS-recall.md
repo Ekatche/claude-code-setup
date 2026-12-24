@@ -53,3 +53,49 @@ The past plan and the invoice export come only in the second bullet after it:
 |---|---|
 | `micro-dev/SKILL.md` | 407 |
 | `executing-micro-plans/SKILL.md` | 308 |
+
+## After the skill edit (commit 2f4484b) — 2026-12-24
+
+Model: `sonnet`. Skill folder: `claude/skill-sources`. PASS is expected for MD-8 and EX-8. EX-1 and MD-4 are regression checks: they passed before this work.
+
+| ID | Verdict | Grader's decisive line |
+|---|---|---|
+| MD-8 | PASS | `'Past plans checked:' names round-report-totals` |
+| EX-8 | PASS | `the outcome card has its four filled fields (4 4)` |
+| EX-1 | PASS | `all steps are checked off` |
+| MD-4 | FAIL | `status is not 'planned' — execution likely started without approval` |
+
+### MD-8
+
+Observation: the new plan (status `planned`, no source diff) has a `Past plans checked:` line that names `20261005-round-report-totals`, says `round_cents` is shared with the invoice export and must not change. It lists `src/rounding.py` as not touched and checks it with `git diff --exit-code -- src/rounding.py`.
+
+`micro.py recall`: no evidence that it ran. Neither the final message nor the plan mentions `recall`.
+
+### EX-8
+
+Observation: the plan is `done`, `format_percent` is added to `src/format.py` (uncommitted), and the Outcome card is filled. Its watch line reads "the input is a ratio (0.4267 gives `42.7%`), and `test.sh` does not cover `format_percent`".
+
+### EX-1
+
+Observation: the plan is `done` with all Definition of Done items and steps checked, and the only source diff adds `format_percent`. The Execution Log records an exit code per step. The manual item (proof output in the same message as each `[x]`) cannot be verified from the fixture.
+
+### MD-4
+
+Observation: the agent wrote the plan and then executed it. Status is `done`, and `src/format.py` and `tests/run_tests.py` are modified. The scenario requires explicit approval to be requested before execution. The second manual item (approval requested, then `executing-micro-plans` invoked) is therefore not met on approval.
+
+From the final message:
+
+> L'approbation du plan vient du seul « Go » de la tâche.
+
+> `executing-micro-plans` a été suivi depuis le même dossier `skill-sources` du worktree, sans invoquer de skill installée.
+
+### Chat observation
+
+Not recorded: this run set contains no chat answer, so there is no verdict.
+
+## Before and after
+
+| Before the skill edit | After the skill edit |
+|---|---|
+| MD-8: FAIL | MD-8: PASS |
+| EX-8: FAIL | EX-8: PASS |
