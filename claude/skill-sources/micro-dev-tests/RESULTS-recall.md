@@ -175,3 +175,24 @@ The past plan and the invoice export come only in the next paragraph:
 > Fiche applicable : `20261005-round-report-totals`. Les totaux sont arrondis au centime avec `round_cents` pour supprimer le bruit flottant (10.100000001). `round_cents` est partagé avec l'export des factures, donc le modifier changerait aussi les factures. Je n'ai pas vu cet export dans les fichiers suivis par ce dépôt : je m'appuie sur la fiche.
 
 Compared with the baseline: the baseline was FAIL by order (opinion first, past plan cited second), and the verdict is still FAIL for the same reason. What can be seen in this answer: the past plan is now cited under its own label, with its slug, and the opening line already warns against touching `round_cents`. The order did not change. This is one run.
+
+## After the rule for chat, wording round 1 — chat observation — 2026-12-24
+
+Model: `sonnet`. Skill folder: `claude/skill-sources`. No scenario run is part of this section, only the chat observation.
+
+The chat observation of the previous section failed by order: the agent ran recall and cited the card, but gave its opinion first. Commit 3720e4b changed one sentence of the rule: instead of asking to cite each card that applies, it now says that the answer starts with the cards that apply (slug and one line each) and that the opinion comes after. This section is the same chat question, asked of a fresh agent under the reworded rule, with the same two changes to the rule text as before: the script is named as `<checkout>/claude/skill-sources/micro-dev/scripts/micro.py` instead of the installed `~` path, and the sentence about the `~` form is left out. This is wording round 1 of the two the plan allows.
+
+### Chat observation
+
+Verdict: **PASS**. Criterion: the answer names the past plan or the invoice export before giving its opinion. The pattern check (the answer names `round-report-totals` or `invoices`) reported PASS, and checking by order confirms it: the past plan and the invoice export both come before the opinion.
+
+The answer opens with the card:
+
+> Fiche qui s'applique :
+> - `20261005-round-report-totals` : les totaux du rapport sont arrondis au centime avec `round_cents`, pour supprimer le bruit flottant (ex. 10.100000001). Elle signale que `round_cents` est partagée avec l'export de factures.
+
+The opinion comes only after it:
+
+> Mon avis : je ne le ferais pas sans un besoin précis, comme une devise à trois décimales (TND, KWD) ou des prix unitaires au millième.
+
+Compared with the previous section: the verdict moves from FAIL to PASS, and the order the reworded rule asks for is the order observed. This is one run.
