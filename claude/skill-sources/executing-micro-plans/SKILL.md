@@ -228,7 +228,7 @@ Where a code graph is available, the orphan scan is a `callers_of` query per rep
 2. **Read the whole diff, line by line**, before filling anything in. `git diff` plus `git status` for new files. The DoD checks what someone thought to check; the diff shows what you actually did. A green DoD over a diff nobody read is the failure mode this step exists for — a stray `.parent`, a deleted docstring, a debug print and an inline style all pass every test in the plan. For each changed line, answer: does it trace to a step, and does it obey the convention files read in Phase 3?
 3. **Any test added by this plan must pass with no external service running.** Run it with the project's services down. A test that needs a live database, a live API or a network key is an integration test — it belongs behind an explicit marker or a skip, never in the default suite, or the next person's DoD fails for reasons that have nothing to do with their change.
 4. Fill `## Code Review` completely — every field gets a value, no blanks.
-5. Every DoD item passes → fill `## Outcome` from the diff you just read (create the section right after `## Code Review` if the plan has none). It is exactly four lines, in this order, each with a value: `- files: …`, `- changed: …`, `- why: …`, `- watch: …`. Then run the card check; it must print `4 4`:
+5. Every DoD item passes → fill `## Outcome` from the diff you just read (create the section right after `## Code Review` if the plan has none). It is exactly four lines, in English, in this order, each with a value: `- files: …`, `- changed: …`, `- why: …`, `- watch: …`. Then run the card check; it must print `4 4`:
    ```bash
    awk 'BEGIN{split("files changed why watch",w," ")} {sub(/\r$/,"")} /^## Outcome[ \t]*$/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ ("^- " w[n] ": +[^ \t]")) ok++} END{print n+0, ok+0}' <plan path>
    ```
@@ -260,6 +260,8 @@ A plan that satisfies these can be picked up by any harness with no conversation
 - Marking `status: done` with an unchecked step anywhere in the file
 - Trusting a subagent's "success" report without checking the diff yourself
 - Ticking a step on a plan that has no `Definition of Done` to grade it against
+- Closing out without having read the diff — a green DoD is not a review
+- Adding a test that needs a live database or API to the default suite
 - `status: done` with no complete `## Outcome`
 
 ## Rationalizations

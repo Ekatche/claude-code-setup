@@ -29,7 +29,7 @@
 awk 'BEGIN{split("files changed why watch",w," ")} {sub(/\r$/,"")} /^## Outcome[ \t]*$/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ ("^- " w[n] ": +[^ \t]")) ok++} END{print n+0, ok+0}' <plan path>
 ```
 
-- Sizes to prove: `micro.py` ≤ 300 lines and `micro_cards.py` ≤ 300 lines; `micro-dev/SKILL.md` ≤ 330; `SKILL.md` + `references/PLAN_TEMPLATE.md` ≤ 440; `executing-micro-plans/SKILL.md` and `claude/CONTEXT.md` no longer than at the start of their task (308 and 500 at `123b5f7`).
+- Sizes to prove: `micro.py` ≤ 300 lines and `micro_cards.py` ≤ 300 lines; `micro-dev/SKILL.md` ≤ 330; `SKILL.md` + `references/PLAN_TEMPLATE.md` ≤ 440; `executing-micro-plans/SKILL.md` ≤ 310 (308 at `123b5f7`; raised by ruling R24 at the final review, to restore two red flags) and `claude/CONTEXT.md` no longer than at the start of its task (500 at `123b5f7`).
 - Commit per task, Conventional Commits, English, imperative, ending with a `Co-Authored-By:` line that names the model which wrote the commit (`Claude Fable 5.2 <noreply@anthropic.com>` for the controller). Never push. Never run `bootstrap.sh` or `sync.sh`. Never read or write the real `~/.claude` from a test or a scenario run.
 
 ## Review Focus

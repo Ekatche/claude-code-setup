@@ -55,7 +55,8 @@ et **Antigravity / agy** (`~/.gemini/`).
   Ils décrivent ce qui est amélioré ici et pourquoi. Un plan versionné ici ne
   nomme aucun projet, aucun dépôt applicatif et aucun chemin de module privé —
   l'anecdote qui a motivé un changement se raconte sans nom propre.
-  Les mois passés y sont des condensés, `docs/micro/archive/<YYYY-MM>.md` :
+  Les mois antérieurs au mois précédent peuvent être condensés, à la main et
+  sur décision, par `micro.py compact --apply` en `docs/micro/archive/<YYYY-MM>.md` :
   une fiche par plan, le texte complet restant dans l'historique git.
 
 ## Ce que ce repo ne contient pas
@@ -153,10 +154,27 @@ Quand `freshness-check.py` liste un fichier : le relire contre les sources
 indiquées, le corriger, puis mettre sa date `last_verified` à jour dans
 `claude/freshness.json`.
 
-`recall` est autorisé sans confirmation par `claude/settings.json` et
-`gemini/config/config.json`, `compact` ne l'est pas. Sur une machine déjà
-installée, ajoutez l'entrée à la main dans vos deux fichiers : `bootstrap.sh`
-ne les copie que s'ils sont absents.
+`claude/settings.json` et `gemini/config/config.json` portent une entrée qui
+autorise `recall` ; `compact` n'en a pas. Une confirmation peut encore
+apparaître pour `recall` :
+
+- seule la forme littérale avec `~`, celle de la règle d'`AGENTS.md` (§ 1),
+  correspond à l'entrée ; un appel par chemin absolu, comme celui que fait une
+  skill, peut encore demander confirmation ;
+- quand `CLAUDE_CONFIG_DIR` ou `GEMINI_DIR` déplace le dossier, l'entrée ne
+  correspond plus ;
+- l'absence de confirmation n'a été vérifiée en conditions réelles sur aucun
+  des deux harnais.
+
+Sur une machine déjà installée, ajoutez l'entrée à la main dans vos deux
+fichiers (`bootstrap.sh` ne les copie que s'ils sont absents), et faites-le
+avant le prochain `./sync.sh` : il recopie les fichiers de la machine sur
+ceux du repo, ce qui retirerait l'entrée du repo.
+
+- `~/.claude/settings.json`, dans `permissions.allow` :
+  `Bash(python3 ~/.claude/skills/micro-dev/scripts/micro.py recall *)`
+- `~/.gemini/config/config.json`, dans `userSettings.globalPermissionGrants.allow` :
+  `command(python3 ~/.gemini/config/skills/micro-dev/scripts/micro.py recall)`
 
 ### Équiper un projet
 

@@ -250,7 +250,9 @@ Outcome section and the `Past plans checked:` line, drop `description`
 and the `INDEX.md` checklist item. The two worked examples that show a
 finished plan get `status: done` and a filled card.
 
-`executing-micro-plans/SKILL.md` (307 lines; it must not grow):
+`executing-micro-plans/SKILL.md` (307 lines; it must not grow — amended at
+the final review, 2026-12-24: at most 310, to keep two red flags the edit
+had removed to fit):
 
 - Phase 7: when every Definition of Done item passes, fill `## Outcome`
   (create the section if the plan has none), then set `status: done`. The
