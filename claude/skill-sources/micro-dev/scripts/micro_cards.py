@@ -4,6 +4,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import re
+import sys
 
 OUTCOME_FIELDS = ("files", "changed", "why", "watch")
 META_LINE = re.compile(r"^(task|status|description):\s*(.*)$")
@@ -128,13 +129,20 @@ def parse_digest(path: pathlib.Path) -> tuple[list[Card], list[str]]:
     return cards, [line for line in section(lines, "## Fast path") if line.strip()]
 
 
+def read_cards(path: pathlib.Path) -> list[Card]:
+    """Cards of one plan or one digest. None, and one line on stderr, when it cannot be read."""
+    try:
+        return [parse_plan(path)] if path.name == "PLAN.md" else parse_digest(path)[0]
+    except OSError as err:
+        print(f"micro.py: skipped {path}: {err.strerror}", file=sys.stderr)
+        return []
+
+
 def load_cards(root: pathlib.Path) -> list[Card]:
     """Cards of the three stores. A slug is listed once; a folder wins over a digest."""
     cards: dict[str, Card] = {}
-    for pattern in ("*/PLAN.md", "archive/*/*/PLAN.md"):
+    for pattern in ("*/PLAN.md", "archive/*/*/PLAN.md", "archive/*.md"):
         for path in sorted(root.glob(pattern)):
-            cards.setdefault(path.parent.name, parse_plan(path))
-    for path in sorted(root.glob("archive/*.md")):
-        for card in parse_digest(path)[0]:
-            cards.setdefault(card.slug, card)
+            for card in read_cards(path):
+                cards.setdefault(card.slug, card)
     return list(cards.values())

@@ -122,10 +122,13 @@ folder does not exist. Two commands.
 - It reads three stores: active plans (`docs/micro/*/PLAN.md`), archived
   full plans (`docs/micro/archive/*/*/PLAN.md`) and digests
   (`docs/micro/archive/*.md`). A slug present both as a folder and in a
-  digest is shown once; the folder wins.
-- Every term is tried both ways:
+  digest is shown once; the folder wins. A plan or a digest that cannot
+  be read is skipped, with one line on stderr.
+- Every term is tried both ways; an empty term hits nothing:
   - as a file: against the card's `files`, compared by path components
-    after removing a leading `./` and a trailing `/`. It hits when it is
+    after removing a leading `./` and a trailing `/`. An absolute path is
+    first made relative to the current folder, so it hits like the same
+    path written from the project root. It hits when it is
     the same file, when it is a folder that holds the card's file, when it
     is the bare name of the card's file, or when the card names a folder
     that holds it. `claude/skill-sources/micro-dev` does not hit a file
@@ -136,7 +139,8 @@ folder does not exist. Two commands.
   terms matched as words, then the newest date in the slug.
 - Output: at most 3 results. Each is the slug, the status, where it lives
   (the `PLAN.md` path or the digest path) and the four fields, each cut at
-  200 characters. When more matched, one last line gives the number and
+  200 characters; a value that was cut ends with ` [cut]`. When more
+  matched, one last line gives the number and
   asks for narrower terms. No match: one line saying so. Exit 0 in both
   cases.
 
@@ -152,15 +156,20 @@ do.
   tracked, a change that is not committed, a move made by the session hook
   and not committed yet, and work that exists only on a branch that may be
   squashed. Anything that fails it stays in place and the listing says
-  why. A file that git ignores does not block; the listing names it.
+  why. A file that git ignores does not block; the listing names it. A
+  sub-folder that cannot be listed blocks its plan: what it holds was not
+  checked.
 - Its `status` must be `done`.
 - For each month it **rebuilds** `archive/<YYYY-MM>.md` from the cards
   already in that file plus the new ones, merged by slug, written to a
   temporary file and then moved into place. Running it twice, or after an
-  undo, never duplicates a card.
+  undo, never duplicates a card. An existing digest that is a symbolic
+  link is not read: it is replaced by a regular file.
 
   ```markdown
   # 2026-09
+
+  Written by `micro.py compact`, which rebuilds this file: hand edits are lost.
 
   Full plans are in git history. To read one:
   git log --diff-filter=D -1 --format=%H -- ':/docs/micro/archive/2026-09/<slug>/PLAN.md'
@@ -331,7 +340,11 @@ lines:
    tracked, a plan moved with `git mv` and not committed, a plan committed
    only on a side branch, and a month that is too recent.
 5. The hook prints nothing for an old month in which nothing can be
-   compacted, and one line when something can.
+   compacted, and one line when something can. Since the final review
+   (2026-12-24) the hook cases live in `tests/test-micro-hook.py`, with
+   its own CI step: they also cover the move of a done plan to its month,
+   a listing that cannot be trusted (no script, failure, junk last line)
+   and the git index, which the listing must leave alone.
 
 The test is added to `.github/workflows/ci.yml` (its own step and the
 scrub list) and to the test list in `README.md`. `README.md` also says, in
@@ -391,3 +404,30 @@ over the file limit.
   be compacted at once.
 - An incomplete card is caught at close by a count, not by a judgement of
   its quality.
+
+Parked at the final review (2026-12-24, ruling R26 of the build ledger).
+Each is a behaviour of the script as it ships:
+
+- The printed `next: git add` command fails when the current branch does
+  not track an item that the default branch holds (a plan archived on the
+  default branch and moved with a plain `mv` on this one). Nothing is
+  staged; `git restore --source <default branch> -- <path>` brings the
+  item back.
+- A folder name inside a path is not a hit: `recall hooks` misses a card
+  whose file is `claude/hooks/x.sh`. Write the folder from the project
+  root (`claude/hooks`).
+- On macOS, a file whose name is stored decomposed on disk (an accent as
+  a separate character) keeps its plan for ever, with the reason `not in
+  the default branch`. Nothing is deleted.
+- Front matter with no closing `---` is read to the end of the file, and
+  the last `status:` line at the start of a line wins.
+- Two identical lines of one daily log become one line in the digest. The
+  same rule is what keeps a second run from doubling the lines.
+- Without `refs/remotes/origin/HEAD`, the local `main` or `master` is the
+  default branch, even when `origin/main` exists and is behind. The plan
+  is then compacted before it is pushed; local history still holds it.
+- A recall term that starts with a dash is read as an option and stops
+  the command (exit 2). Put `--` before the terms.
+- A sub-folder of a plan that can be listed but not entered (read without
+  search permission) stops `compact` with a traceback before anything is
+  written.

@@ -31,8 +31,20 @@ from micro_cards import Card, load_cards, parse_digest, parse_plan, read_lines
 ROOT = pathlib.Path("docs/micro")
 MAX_RESULTS = 3
 MAX_VALUE = 200
+CUT_MARK = " [cut]"
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 DAILY_LOG = re.compile(r"DAILY_LOG-([0-9]{4}-[0-9]{2}-[0-9]{2})\.md")
+
+
+def from_root(term: str) -> str:
+    """`term` as a card writes a path: an absolute path is made relative to the current folder.
+
+    Only its folder is resolved, so a path given through a link to the project hits, and so does a file that is a link.
+    """
+    if not os.path.isabs(term):
+        return term
+    folder, name = os.path.split(term.rstrip("/"))
+    return os.path.relpath(os.path.join(os.path.realpath(folder), name))
 
 
 def file_rank(term: str, files: tuple[str, ...]) -> int:
@@ -55,11 +67,13 @@ def file_rank(term: str, files: tuple[str, ...]) -> int:
 
 
 def recall(cards: list[Card], terms: list[str]) -> list[Card]:
-    """Every card a term hits, best first: file rank, words matched, newest slug."""
+    """Every card a term hits, best first: file rank, words matched, newest slug. An empty term hits nothing."""
+    terms = [term for term in terms if term.strip()]
+    paths = [from_root(term) for term in terms]
     ranked: list[tuple[int, int, str, Card]] = []
     for card in cards:
         text = "\n".join((card.slug, card.task, card.description, card.changed, card.why, card.watch)).lower()
-        rank = max((file_rank(term, card.files) for term in terms), default=0)
+        rank = max((file_rank(path, card.files) for path in paths), default=0)
         words = sum(term.lower() in text for term in terms)
         if rank or words:
             ranked.append((rank, words, card.slug, card))
@@ -71,7 +85,7 @@ def print_recall(terms: list[str]) -> None:
     for card in matches[:MAX_RESULTS]:
         print(f"{card.slug} [{card.status}] {card.where}")
         for name, value in card.fields():
-            print(f"  {name}: {value[:MAX_VALUE]}")
+            print(f"  {name}: {value[:MAX_VALUE]}{CUT_MARK if len(value) > MAX_VALUE else ''}")
     if len(matches) > MAX_RESULTS:
         print(f"{len(matches) - MAX_RESULTS} more match: narrow the terms")
     if not matches:
@@ -131,7 +145,9 @@ def disk_blobs(folder: pathlib.Path, prefix: str) -> dict[str, str | None]:
     """
     status = git("status", "--porcelain", "-z", "-uall", "--no-renames", "--ignored", "--", str(folder)) or ""
     ignored = {entry[3:] for entry in status.split("\0") if entry.startswith("!! ")}
-    files = [path for path in sorted(folder.rglob("*")) if path.is_symlink() or not path.is_dir()]
+    # A folder that cannot be listed counts as a file git cannot hash: what it holds was not checked.
+    files = [path for path in sorted(folder.rglob("*"))
+             if path.is_symlink() or not path.is_dir() or not os.access(path, os.R_OK | os.X_OK)]
     records = {prefix + path.as_posix() for path in files if path.name == "PLAN.md" or DAILY_LOG.fullmatch(path.name)}
     keys = [prefix + path.as_posix() for path in files]
     needed = [key for key in keys if key in records or key not in ignored]
@@ -184,7 +200,8 @@ def log_lines(path: pathlib.Path) -> list[str]:
 def build_digest(month: str, cards: list[Card], fast_lines: list[str], prefix: str) -> str:
     """Text of one monthly digest: how to read a full plan, the cards, the fast path."""
     plan = f"{prefix}{ROOT.as_posix()}/archive/{month}/<slug>/PLAN.md"
-    blocks = [f"# {month}", "Full plans are in git history. To read one:\n"
+    blocks = [f"# {month}", "Written by `micro.py compact`, which rebuilds this file: hand edits are lost.",
+              "Full plans are in git history. To read one:\n"
               f"git log --diff-filter=D -1 --format=%H -- ':/{plan}'\ngit show <that commit>^:{plan}"]
     for card in sorted(cards, key=lambda card: card.slug):
         fields = [f"- {name}: {value}".rstrip() for name, value in card.fields()]
@@ -219,7 +236,8 @@ def write_digest(digest: pathlib.Path, text: str) -> None:
 def write_month(folder: pathlib.Path, items: list[pathlib.Path], prefix: str) -> None:
     """Merge `items` into the month's digest, then delete them."""
     digest = folder.with_name(f"{folder.name}.md")
-    known, fast_lines = parse_digest(digest) if digest.exists() else ([], [])
+    # A digest that is a link is not read: its target may be a file outside the project.
+    known, fast_lines = parse_digest(digest) if digest.is_file() and not digest.is_symlink() else ([], [])
     plans = [item for item in items if item.is_dir()]
     logs = [item for item in items if not item.is_dir()]
     cards = {card.slug: card for card in known} | {plan.name: parse_plan(plan / "PLAN.md") for plan in plans}

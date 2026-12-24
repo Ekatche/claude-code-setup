@@ -13,7 +13,7 @@ import tempfile
 
 sys.dont_write_bytecode = True  # no __pycache__ next to the tests
 
-from micro_world import (A, B, C, LATE, U, commit_all, compact, digest, git, load_module,
+from micro_world import (A, B, C, LATE, U, commit_all, compact, digest, git, hits, load_module, locked_folder,
                          month, next_line, old_month, outcome, plan, recover, run, run_cases, tree, world)
 
 
@@ -29,13 +29,31 @@ def case_recall_by_file_ranks_and_caps():
         out = run(app, "recall", "src/report.py").stdout
         assert out.splitlines()[0].startswith(A) and B in out
         assert all(s not in out for s in (C, D, E))
-        assert all(len(l) <= 200 + len("  watch: ") for l in out.splitlines())
+        assert all(len(l) <= 200 + len("  watch:  [cut]") for l in out.splitlines())
+        assert "  watch: " + "w" * 200 + " [cut]\n" in out and "  changed: the report is rounded\n" in out
+        (app.parent / "alias").symlink_to(app)
+        for same_file in (app / "src/report.py", app.parent / "alias/src/report.py"):
+            assert run(app, "recall", same_file).stdout == out        # an absolute path, read from the project root
+        assert not hits(run(app, "recall", app.parent / "src/report.py", "", " ").stdout)
         out = run(app, "recall", "report").stdout
         assert out.count("[done]") == 3 and out.splitlines()[-1] == "2 more match: narrow the terms"
         out = run(app, "recall", "report.py").stdout
         assert A in out and C in out                                  # bare file name
         assert A in run(app, "recall", "./src/").stdout               # folder, normalised
         assert run(app, "recall", "claude/skill-sources/micro-dev").stdout.strip() == "no past plan matches"
+
+
+def case_recall_orders_by_file_then_words_then_newest():
+    FOLDER, BOTH, ONE, NEWEST = "20260901-folder-hit", "20260902-both-words", "20260904-one-word", "20260905-word-only"
+    with world() as app:
+        for slug, name, changed in ((FOLDER, "src/", "nothing here"), (BOTH, "a.py", "totals and decimals"),
+                                    (ONE, "b.py", "totals"), (NEWEST, "c.py", "the report totals")):
+            plan(app, "", slug, card=((name,), changed, "a reason", "nothing"))
+        done = run(app, "recall", "src/report.py", "report")
+        assert done.returncode == 0 and hits(done.stdout) == [FOLDER, NEWEST]   # a file hit before a word, however old
+        assert hits(run(app, "recall", "totals", "decimals").stdout) == [BOTH, NEWEST, ONE]
+        done = run(app, "recall", "zebra")
+        assert done.returncode == 0 and done.stdout == "no past plan matches\n"
 
 
 def case_recall_reads_three_stores_and_plans_without_card():
@@ -60,6 +78,10 @@ def case_recall_reads_three_stores_and_plans_without_card():
         for slug in (P4, P5):
             out = run(app, "recall", slug).stdout
             assert "  task: " in out and "changed:" not in out
+        (app / "docs/micro/20260906-folder-plan/PLAN.md").mkdir(parents=True)   # two stores that cannot be read
+        (app / "docs/micro/archive" / f"{month(-5)}.md").symlink_to("missing")
+        done = run(app, "recall", "zebra")
+        assert done.returncode == 0 and hits(done.stdout) == [P1] and done.stderr.count(": skipped ") == 2
         folder_without_docs_micro = app.parent
         assert run(folder_without_docs_micro, "recall", "x").returncode == 2
 
@@ -116,7 +138,7 @@ def case_compact_writes_the_digest():
         assert outcome((("api/format.py",), "rounds half-up", "gaps of 0.01", "Decimal only")) in d
         assert outcome((("c.py", "c2.py"), "c changed", "c why", "c watch")) in d
         assert "- task: Fix b" in d and "- files: `src/b.py`" in d
-        assert d.count("## Fast path") == 1
+        assert d.count("## Fast path") == 1 and "hand edits are lost" in d.split("## ")[0]
         assert f"- {old}-12 [x] 09:42 fix-typo — Fix the install command\n" in d and f"# {old}-12" not in d
         assert not any((archive / old / slug).exists() for slug in (A, B, C)) and not log.exists()
         assert (archive / old / U).exists()
@@ -189,6 +211,7 @@ def case_compact_keeps_what_the_default_branch_does_not_hold():
         git("checkout", "-q", "-b", "side", cwd=app)
         plan(app, f"archive/{old}", S, card=card)
         commit_all(app)
+        assert f"{S}: not in the default branch" in run(app, "compact").stdout   # committed, on the side branch only
         git("checkout", "-q", "main", cwd=app)
         for slug in (U, S, I):
             plan(app, f"archive/{old}", slug, card=card)
@@ -289,6 +312,9 @@ def case_compact_blocks_only_the_plan_git_cannot_hash():
             paths[1].chmod(0)
             out = run(app, "compact").stdout
             assert f"keep    {old}/{B}: not in the default branch\n" in out and out.endswith("ready: 2\n")
+        with locked_folder(paths[3]):
+            out = run(app, "compact", "--apply").stdout
+            assert f"keep    {old}/{D}: not in the default branch\n" in out and paths[3].exists()
 
 
 def case_compact_keeps_an_ignored_link_to_a_plan():
@@ -297,6 +323,7 @@ def case_compact_keeps_an_ignored_link_to_a_plan():
     with world() as app, tempfile.TemporaryDirectory() as tmp:
         outside = pathlib.Path(tmp)
         plan(outside, "", LINK, card=card)
+        planted = digest(outside, old, [("20260101-outside", card)])
         before = tree(outside)
         (app / ".gitignore").write_text(f"{LINK}\n", encoding="utf-8")
         for slug in (A, B):
@@ -305,12 +332,14 @@ def case_compact_keeps_an_ignored_link_to_a_plan():
         archive = app / "docs" / "micro" / "archive"
         link = archive / old / LINK
         link.symlink_to(outside / "docs" / "micro" / LINK)
+        (archive / f"{old}.md").symlink_to(planted)                   # a digest that is a link is not read
         done = run(app, "compact", "--apply")
         assert done.returncode == 0, done.stderr
         assert f"keep    {old}/{LINK}: not in the default branch\n" in done.stdout and done.stdout.endswith("ready: 2\n")
         assert link.is_symlink() and tree(outside) == before
         assert [path.name for path in (archive / old).iterdir()] == [LINK]
-        assert LINK not in (archive / f"{old}.md").read_text(encoding="utf-8")
+        text = (archive / f"{old}.md").read_text(encoding="utf-8")
+        assert LINK not in text and "20260101-outside" not in text and not (archive / f"{old}.md").is_symlink()
 
 
 if __name__ == "__main__":
