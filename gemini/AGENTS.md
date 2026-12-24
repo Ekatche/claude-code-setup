@@ -1,6 +1,9 @@
 # Règles Globales (Tous les projets)
 
 ## 1. Processus `micro-dev` & `executing-micro-plans`
+- **Rappel des plans passés** : avant de répondre à une proposition de changer ou d'améliorer quelque chose dans un projet qui a un dossier `docs/micro/`, lance `recall` depuis la racine du projet, avec le chemin du fichier quand il est connu, sinon avec des mots-clés en anglais (la langue des fiches), et cite chaque fiche qui s'applique : son slug et une ligne. Pas de dossier `docs/micro/` : passe. Écris le chemin avec `~` tel quel (c'est la forme autorisée sans confirmation), sauf si `CLAUDE_CONFIG_DIR` ou `GEMINI_DIR` déplace le dossier.
+  - Claude Code : `python3 ~/.claude/skills/micro-dev/scripts/micro.py recall <chemin ou mots-clés>`
+  - agy : `python3 ~/.gemini/config/skills/micro-dev/scripts/micro.py recall <chemin ou mots-clés>`
 - Avant de commencer toute petite tâche de développement (correction de bug, micro-fonctionnalité, petit refactor, ajustement de config — 1 à 5 fichiers) ou lors d'une question technique nécessitant d'éditer du code, tu DOIS systématiquement demander à l'utilisateur : *"Voulez-vous que j'utilise la skill `micro-dev` pour traiter cette demande ?"*
 - Si la réponse est oui, applique strictement le workflow `micro-dev` (`docs/micro/<YYYYMMDD>-<slug>/PLAN.md` ou fast-path avec `DAILY_LOG`) puis passe la main à `executing-micro-plans` pour l'exécution.
 

@@ -233,7 +233,7 @@ Where a code graph is available, the orphan scan is a `callers_of` query per rep
    awk '/^## Outcome/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ /^- (files|changed|why|watch): ./) ok++} END{print n+0, ok+0}' <plan path>
    ```
    `files` holds real repo-relative paths in backticks, a trailing `/` for a folder; more than six files become folders, never the repo root. `watch` is what the next person who changes these files must know, or `nothing` when there is no trap.
-6. The card check printed `4 4` in this same message → frontmatter `status: done`. Any DoD item fails → `status: blocked` with the reason, and no card. Write `done` exactly — not `complete` or `completed`; `micro-dev`'s archive sweep matches it literally. Leave the plan folder where it is: archiving is the sweep's job, not this skill's, and past months become one digest of cards each.
+6. The card check printed `4 4` in this same message → frontmatter `status: done`. Any DoD item fails → `status: blocked` with the reason, and no card. Write `done` exactly — not `complete` or `completed`; `micro-dev`'s archive sweep matches it literally. Leave the plan folder where it is: archiving is the sweep's job, not this skill's, and an older plan may exist only as a card in `docs/micro/archive/<YYYY-MM>.md`, its full text in git history.
 7. Final Execution Log line with state `done` or `blocked`.
 8. Report to the user: what changed, the DoD output, and what is left.
 

@@ -55,6 +55,8 @@ et **Antigravity / agy** (`~/.gemini/`).
   Ils décrivent ce qui est amélioré ici et pourquoi. Un plan versionné ici ne
   nomme aucun projet, aucun dépôt applicatif et aucun chemin de module privé —
   l'anecdote qui a motivé un changement se raconte sans nom propre.
+  Les mois passés y sont des condensés, `docs/micro/archive/<YYYY-MM>.md` :
+  une fiche par plan, le texte complet restant dans l'historique git.
 
 ## Ce que ce repo ne contient pas
 
@@ -144,10 +146,17 @@ Toutes se lancent depuis la racine de ce repo, sauf mention contraire.
 | Quels fichiers sont à revérifier contre leurs sources ? | `python3 freshness-check.py` (`--max-age <jours>` pour changer la limite) | à la main, une fois par mois |
 | Quelles skills et quels agents servent vraiment ? | `python3 claude/skill-sources/claude-automation-recommender/scripts/usage.py` (`--days <jours>`, `--with-subagents`) — compte les appels dans les transcripts, liste ce qui est installé et jamais appelé | à la main, avant de retirer une skill ou de choisir laquelle reçoit des évals |
 | Une skill donne-t-elle encore le bon résultat ? | dans Claude Code : « relance les évals de `<skill>` » — rejoue `evals/evals.json` de la skill avec `skill-creator` | à chaque changement de modèle |
+| Un plan passé a-t-il déjà touché ce fichier ou ce sujet ? | `python3 claude/skill-sources/micro-dev/scripts/micro.py recall <chemin ou mots-clés>` — lecture seule, 3 fiches au plus | avant de proposer un changement |
+| Quels mois de `docs/micro/` peuvent être condensés ? | `python3 claude/skill-sources/micro-dev/scripts/micro.py compact` — liste seulement ; `--apply` écrit les condensés et supprime les dossiers couverts | à la main, `--apply` sur décision explicite |
 
 Quand `freshness-check.py` liste un fichier : le relire contre les sources
 indiquées, le corriger, puis mettre sa date `last_verified` à jour dans
 `claude/freshness.json`.
+
+`recall` est autorisé sans confirmation par `claude/settings.json` et
+`gemini/config/config.json`, `compact` ne l'est pas. Sur une machine déjà
+installée, ajoutez l'entrée à la main dans vos deux fichiers : `bootstrap.sh`
+ne les copie que s'ils sont absents.
 
 ### Équiper un projet
 

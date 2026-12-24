@@ -17,7 +17,7 @@ comme entrée indexée avant que tu passes à l'étape suivante — pas après.
 | Besoin | Outil | Durée de vie |
 |---|---|---|
 | Sortie trop grosse pour le contexte | `ctx_execute_file` — analyse dans le sandbox, seul ce que tu log entre | l'appel |
-| « Qu'est-ce qui a été décidé / tenté avant ? » | `ctx_search(sort:"timeline")` | session, survit au compact |
+| « Qu'est-ce qui a été décidé / tenté avant ? » | cette session → `ctx_search(sort:"timeline")` ; travail passé du repo → `micro.py recall` (`AGENTS.md` §1) | session, survit au compact ; repo : permanent |
 | Fait durable sur l'utilisateur ou le projet | fichier mémoire + ligne dans `MEMORY.md` | permanent |
 | État d'un travail en cours | fichier de plan sur disque (micro-dev) | permanent |
 | Décision d'architecture, de modèle, de contrat ou de règle métier structurante | skill `adr` → `docs/adrs/NNNN-*.md` + `docs/adrs/README.md` | permanent (versionné dans le repo) |

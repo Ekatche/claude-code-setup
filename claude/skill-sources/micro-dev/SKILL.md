@@ -160,7 +160,7 @@ python3 <this skill's directory>/scripts/micro.py compact --apply    # only on t
 python3 <this skill's directory>/scripts/micro.py recall <file path or keywords>
 ```
 
-Run it from the project root. It prints at most 3 results, best first. Terms are the file path when you know it, English keywords otherwise. A result without a `watch` line predates the cards: read that plan's `## Notes` and `## Code Review`.
+Run it from the project root. It prints at most 3 results, best first. Terms are the file path when you know it, English keywords otherwise. A result that has no complete card → read that plan's `## Notes` and `## Code Review` (from git history when the result points at a digest), and cite it the same way if it applies.
 
 It prints `no past plan matches` → where a semantic search tool is installed, ask `mgrep '<question>' docs/micro`.
 

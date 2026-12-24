@@ -15,6 +15,7 @@
       "Bash(git log *)",
       "Bash(git status *)",
       "Bash(git diff *)",
+      "Bash(python3 ~/.claude/skills/micro-dev/scripts/micro.py recall *)",
       "Bash(git -C *)",
       "Bash(./node_modules/.bin/tsc --noEmit *)",
       "Bash(make check *)",
