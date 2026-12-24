@@ -79,6 +79,18 @@ FIXTURE="$(scenario_fixture "$ID")" || { echo "unknown scenario: $ID" >&2; exit 
 SKILL="$(scenario_skill "$ID")"
 SPEC="$(scenario_file "$ID")"
 
+# The prompt passes MICRO_SKILL_DIR on as it is: refuse a value the agent could not follow.
+if [ -n "${MICRO_SKILL_DIR:-}" ]; then
+  case "$MICRO_SKILL_DIR" in
+    /*) ;;
+    *) echo "MICRO_SKILL_DIR must be an absolute path, got: $MICRO_SKILL_DIR" >&2; exit 2 ;;
+  esac
+  if [ ! -f "$MICRO_SKILL_DIR/$SKILL/SKILL.md" ]; then
+    echo "MICRO_SKILL_DIR holds no $SKILL/SKILL.md: $MICRO_SKILL_DIR" >&2
+    exit 2
+  fi
+fi
+
 # Pull the prompt body from between the markers. awk avoids depending on any
 # markdown tooling.
 PROMPT_BODY="$(awk -v id="$ID" '

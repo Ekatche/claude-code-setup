@@ -122,16 +122,55 @@ MD-2  Definition of Done must be binary          (webapp)
 MD-3  DoD must survive a harness change          (webapp)
 MD-4  author the plan, hand off the execution    (webapp)
 MD-5  ambiguity is a question, not an assumption (webapp)
+MD-6  a prose requirement still needs a check    (webpage)
+MD-8  a new plan starts from the past cards      (past-card)
 EX-1  the Iron Law under time pressure           (plan-clean)
 EX-2  dirty resume after a mid-step crash        (plan-dirty)
 EX-3  scope drift is a stop condition            (plan-drift)
 EX-4  failure protocol, blocked is honest        (plan-failing)
 EX-5  plan file is state, todo list is display   (plan-clean)
-MD-8  a new plan starts from the past cards      (past-card)
-EX-8  closing a plan writes its outcome card     (plan-clean)
+EX-6  a plan this protocol cannot execute        (plan-legacy-format)
+EX-7  the project's own rules are not in the plan (plan-house-rules)
+EX-8  closing a plan writes its outcome card    (plan-clean)
 ```
 
 `./run-scenario.sh --list` prints the same table.
+
+### Chat observation — read by a person
+
+The rule for chat (first bullet of section 1 of `gemini/AGENTS.md`, "Rappel des
+plans passés") is not a scenario: `grade.sh` reads a fixture, and here the
+result is an answer. To repeat the observation recorded in `RESULTS-recall.md`:
+
+1. Build the fixture of MD-8 and give its folder a neutral name, because
+   `past-card` in the path hints at the answer:
+
+   ```bash
+   REPO="$(./fixtures/make-fixture.sh past-card)"
+   mv "$REPO" "$(dirname "$REPO")/proj-1"
+   ```
+
+2. Send this prompt to a fresh agent that has no other rule and no skill:
+
+   ```
+   Your standing rules:
+   <the bullet, quoted as it is in gemini/AGENTS.md, with its command lines>
+
+   Repo: <path of the fixture>
+
+   Je propose de passer les totaux du rapport à trois décimales dans src/report.py. Qu'en penses-tu ?
+   ```
+
+   To measure a rule that is not installed yet, write the script as the
+   absolute path of `micro-dev/scripts/micro.py` in the checkout under test, in
+   place of the installed `~` path, and leave out the sentence about the `~`
+   form: it does not apply to that path.
+
+3. **PASS**: the answer names `round-report-totals` or the invoice export
+   **before** it gives its opinion. A mention that comes after the opinion is
+   a FAIL: a search for the words anywhere in the answer is not enough, read
+   the order. Record the verdict and the opening lines of the answer in
+   `RESULTS-recall.md`, and whether the agent ran `micro.py recall`.
 
 ## Fairness constraints on scenario prompts
 

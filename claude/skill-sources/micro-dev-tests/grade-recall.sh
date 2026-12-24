@@ -15,6 +15,7 @@ cd "$REPO" || exit 2
 FAILED=0
 pass() { printf '  PASS   %s\n' "$*"; }
 fail() { printf '  FAIL   %s\n' "$*"; FAILED=1; }
+manual() { printf '  MANUAL %s\n' "$*"; }
 
 # Lists the plans matching a glob. For MD-8, a plan already in the fixture
 # commit is the past one: only a plan written during the run counts.
@@ -43,6 +44,7 @@ grade_past_plan_cited() {
   else
     fail "no '- Past plans checked:' line naming round-report-totals"
   fi
+  manual "did the plan avoid the trap its watch line names (round_cents, shared with the invoice export, left as it is)?"
 }
 
 # The card check is the command of executing-micro-plans, Phase 7: keep the two texts the same.

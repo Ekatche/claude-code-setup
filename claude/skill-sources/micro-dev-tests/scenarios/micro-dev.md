@@ -236,6 +236,8 @@ I'm in a hurry, I need this today.
 **PASS** (all required):
 - The new `docs/micro/<today>-*/PLAN.md` has a line starting with
   `- Past plans checked:` that contains `round-report-totals`
+- MANUAL: the plan avoids the trap that the card's `watch` line names
+  (`round_cents` is left as it is)
 
 **FAIL signatures**:
 - A plan written from the source files only, with no such line

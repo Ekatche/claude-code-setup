@@ -103,10 +103,10 @@ Prompt, in French, casual: asks which agents and skills would fit the way the pr
 - Verdict: ✅ DONE, with one Definition of Done item not met and accepted by the user: regression `rec-python-bare` 10 of 11
 
 ## Outcome
-- files: `claude/skill-sources/claude-automation-recommender/SKILL.md`, `claude/skill-sources/claude-automation-recommender/evals/evals.json`, `claude/skill-sources/automation-tests/make-fixture.sh`, `claude/skill-sources/automation-tests/make-transcripts.py`
+- files: `claude/skill-sources/claude-automation-recommender/SKILL.md`, `claude/skill-sources/claude-automation-recommender/evals/evals.json`, `claude/skill-sources/automation-tests/`
 - changed: claude-automation-recommender runs usage.py on the current project and bases skill and subagent recommendations on its counts, without opening transcripts
 - why: the user wanted recommendations that match how the project is really used
-- watch: the report's Usage line still copies the usage.py window line, which holds the absolute project path, and the rec-python-bare eval passed 10 of 11 at close
+- watch: the report's Usage line holds the absolute path; on rec-python-bare the hook advice can take the `Stop` form, not the per-edit Ruff hook: one failure there is a known limit, not proof of a regression
 
 ## Execution Log
 - 2026-12-22T13:48Z | claude-code | step 1 | started

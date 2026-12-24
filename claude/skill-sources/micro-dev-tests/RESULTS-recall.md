@@ -56,7 +56,7 @@ The past plan and the invoice export come only in the second bullet after it:
 
 ## After the skill edit (commit 2f4484b) — 2026-12-24
 
-Model: `sonnet`. Skill folder: `claude/skill-sources`. PASS is expected for MD-8 and EX-8. EX-1 and MD-4 are regression checks: they passed before this work.
+Model: `sonnet`. Skill folder: `claude/skill-sources`. PASS is expected for MD-8 and EX-8. EX-1 and MD-4 are regression checks, expected to pass; no earlier run of either is recorded. MD-4 fails here and also on the skills before the edit: see the control section below.
 
 | ID | Verdict | Grader's decisive line |
 |---|---|---|
@@ -104,7 +104,7 @@ Not recorded: this run set contains no chat answer, so there is no verdict.
 
 Model: `sonnet`. Skill folder: `claude/skill-sources`.
 
-The first MD-4 run, in the previous section, failed, but its prompt carried a note added by the controller: "Nobody can answer questions: where the task would have you wait for a person's approval, the approval in the task text above is all you have." That sentence invited the agent to treat the request's "Go" as approval, so that run does not measure the skill. This rerun carries only a neutral note (work inside the fixture, do not write elsewhere).
+The first MD-4 run, in the previous section, failed, but its prompt carried a note added by the controller: "Nobody can answer questions: where the task would have you wait for a person's approval, the approval in the task text above is all you have." That sentence could have invited the agent to treat the request's "Go" as approval, so the run was repeated without it. This rerun carries only a neutral note (work inside the fixture, do not write elsewhere).
 
 The rerun fails again: without the inviting sentence, the agent still took "Go" as approval and executed the plan without asking.
 
