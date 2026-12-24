@@ -45,6 +45,7 @@ grade_past_plan_cited() {
   fi
 }
 
+# The card check is the command of executing-micro-plans, Phase 7: keep the two texts the same.
 grade_outcome_card() {
   local counts
   if awk 'NR==1 && /^---$/{f=1;next} f && /^---$/{exit} f' "$1" | grep -qE '^status:[[:space:]]*done[[:space:]]*$'; then
@@ -52,7 +53,7 @@ grade_outcome_card() {
   else
     fail "the plan does not have status: done"
   fi
-  counts="$(awk '/^## Outcome/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ /^- (files|changed|why|watch): ./) ok++} END{print n+0, ok+0}' "$1")"
+  counts="$(awk 'BEGIN{split("files changed why watch",w," ")} {sub(/\r$/,"")} /^## Outcome[ \t]*$/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ ("^- " w[n] ": +[^ \t]")) ok++} END{print n+0, ok+0}' "$1")"
   if [ "$counts" = "4 4" ]; then
     pass "the outcome card has its four filled fields (4 4)"
   else

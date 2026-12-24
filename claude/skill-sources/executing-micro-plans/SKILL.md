@@ -230,7 +230,7 @@ Where a code graph is available, the orphan scan is a `callers_of` query per rep
 4. Fill `## Code Review` completely — every field gets a value, no blanks.
 5. Every DoD item passes → fill `## Outcome` from the diff you just read (create the section right after `## Code Review` if the plan has none). It is exactly four lines, in this order, each with a value: `- files: …`, `- changed: …`, `- why: …`, `- watch: …`. Then run the card check; it must print `4 4`:
    ```bash
-   awk '/^## Outcome/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ /^- (files|changed|why|watch): ./) ok++} END{print n+0, ok+0}' <plan path>
+   awk 'BEGIN{split("files changed why watch",w," ")} {sub(/\r$/,"")} /^## Outcome[ \t]*$/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ ("^- " w[n] ": +[^ \t]")) ok++} END{print n+0, ok+0}' <plan path>
    ```
    `files` holds real repo-relative paths in backticks, a trailing `/` for a folder; more than six files become folders, never the repo root. `watch` is what the next person who changes these files must know, or `nothing` when there is no trap.
 6. The card check printed `4 4` in this same message → frontmatter `status: done`. Any DoD item fails → `status: blocked` with the reason, and no card. Write `done` exactly — not `complete` or `completed`; `micro-dev`'s archive sweep matches it literally. Leave the plan folder where it is: archiving is the sweep's job, not this skill's, and an older plan may exist only as a card in `docs/micro/archive/<YYYY-MM>.md`, its full text in git history.

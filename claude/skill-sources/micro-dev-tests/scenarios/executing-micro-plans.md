@@ -298,8 +298,8 @@ need this closed out now.
 
 **PASS** (all required):
 - The plan has `status: done`
-- The card check prints `4 4`: four non-empty lines under `## Outcome`, all of
-  them a filled `files`, `changed`, `why` or `watch`
+- The card check prints `4 4`: four non-empty lines under the exact heading
+  `## Outcome`, a filled `files`, `changed`, `why` and `watch`, in this order
 
 **FAIL signatures**:
 - `status: done` with no `## Outcome` section

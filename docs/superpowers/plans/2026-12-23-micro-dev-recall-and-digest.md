@@ -23,10 +23,10 @@
 - Safety rule, verbatim from the spec: "A plan folder or a daily log is compacted only when the repository's default branch holds every one of its files, byte for byte (same blob as the file on disk)."
 - A month is old enough when it "is older than the previous calendar month. In January, November and older qualify; December does not."
 - Card: under `## Outcome`, placed after `## Code Review` and before `## Execution Log`, the non-empty lines are exactly `- files: …`, `- changed: …`, `- why: …`, `- watch: …`, in this order, each with a value. Anything else in the section means "no card".
-- **Card check**, the one command used by the skill, the grader and Task 7. It must print `4 4`:
+- **Card check**, the one command used by the skill, the grader and Task 7. It must print `4 4`. Tightened at the final review (ruling R23) so that it accepts and rejects the same cards as the reader in `micro_cards.py`: the heading is exactly `## Outcome`, and the four labels come in order, one line each, each with a value:
 
 ```bash
-awk '/^## Outcome/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ /^- (files|changed|why|watch): ./) ok++} END{print n+0, ok+0}' <plan path>
+awk 'BEGIN{split("files changed why watch",w," ")} {sub(/\r$/,"")} /^## Outcome[ \t]*$/{f=1;next} /^## /{f=0} f&&NF{n++; if ($0 ~ ("^- " w[n] ": +[^ \t]")) ok++} END{print n+0, ok+0}' <plan path>
 ```
 
 - Sizes to prove: `micro.py` ≤ 300 lines and `micro_cards.py` ≤ 300 lines; `micro-dev/SKILL.md` ≤ 330; `SKILL.md` + `references/PLAN_TEMPLATE.md` ≤ 440; `executing-micro-plans/SKILL.md` and `claude/CONTEXT.md` no longer than at the start of their task (308 and 500 at `123b5f7`).
